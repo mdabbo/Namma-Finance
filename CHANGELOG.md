@@ -6,6 +6,15 @@ follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
+**Before the first sync from this build, check that the cloud project has
+`docs/supabase-0022-assignment-lifecycle.sql`,
+`docs/supabase-0023-assignment-contract-fees.sql` and
+`docs/supabase-0025-expense-claims.sql`** (0025 needs 0013 and 0021 first).
+Apply any that are missing in the order of `docs/PHASE3-SETUP.md`. Without
+them sync stops with an error.
+
 ### Added
 
 - Optional fee per contract on a team assignment. When a project has several
@@ -14,21 +23,37 @@ follow Semantic Versioning.
   getting a share of one agreed fee by value. Contracts left empty share the
   rest proportionally, and assignments without per-contract fees are unchanged.
   Fees are keyed by contract number so they sync between devices.
-- Expense claims (Finance → Expense claims). Claims filed on the phone arrive
-  through sync; accepting one creates a numbered expense from the claim's own
-  date, amount, description and supplier (the office picks the category and
-  project), and rejecting one records a reason. A decided claim cannot be
-  changed. Receipt photos are shown only if they match the fingerprint they
-  were filed with.
+- Expense claims. The phone files a claim, with an optional receipt photo, and
+  the office decides it on the desktop (Finance → Expense claims). Accepting
+  creates a numbered expense from the claim's own date, amount, description and
+  supplier (the office picks the category and project); rejecting records a
+  reason. A decided claim cannot be changed. Receipt photos are shown only if
+  they match the fingerprint they were filed with.
+- Android app, installed from an APK instead of running in Expo Go, redesigned
+  with the DABWORKS look: project search and filters, a project page with
+  certificates and team, and totals in EGP, SAR or USD.
+- Time entries from the phone, dated today or up to 14 days back. Entries wait
+  on the phone while offline and arrive once.
+- Team payments from the phone: earned payments only, capped at what is due and
+  dated within the last 14 days. The desktop checks each one again and adds the
+  linked expense. **Sync from one PC only**: a second syncing PC would add its
+  own linked expense.
+- App lock on the phone, using the phone's fingerprint, face, PIN or pattern.
+- The desktop shares its exchange rates with the phone (needs
+  `docs/supabase-0024-fx-rates.sql`; optional).
+- Cloud rules that let an engineer login record its own time entries
+  (`docs/supabase-0021-time-entry-capture.sql`).
 
 ### Changed
 
-- Schema advances to **31** (migration 0009, `project_assignments.contract_fees`).
-  **Before the first sync from this build the cloud project needs
-  `docs/supabase-0022-assignment-contract-fees.sql`.**
-- Schema advances to **32** (migration 0010, `expense_claims`).
-  **Apply `docs/supabase-0025-expense-claims.sql` to the cloud project before
-  installing this build: a schema-32 desktop cannot sync without it.**
+- Schema advances to **31** (migration 0009,
+  `project_assignments.contract_fees`) and **32** (migration 0010,
+  `expense_claims`). Both are forward-only.
+- The desktop loads each screen when it is first opened, so the app starts with
+  less than half as much code to read.
+- The People, Audit, Settings, Clients and Time screens use the theme colours,
+  with more readable secondary text in light and dark themes.
+- The Rust toolchain is pinned, so a build can be reproduced.
 
 ### Fixed
 
@@ -36,6 +61,14 @@ follow Semantic Versioning.
   and automatic backup, and every restore, with
   `BACKUP_PREDATES_DATABASE_REBASE`, because the backup check did not accept
   migrations added after 0.7.1.
+- Sync no longer reports a conflict when the cloud and the desktop write the
+  same moment differently, for example on contract revisions nobody had edited.
+- Sync no longer stops at team assignments with "Could not find the
+  'cancellation_reason' column"; the missing cloud script is now provided
+  (`docs/supabase-0022-assignment-lifecycle.sql`).
+- The phone's "team payment due" alerts no longer count voided payments as paid,
+  and they respect cancelled and archived assignments.
+- The phone app is laid out right to left in Arabic.
 
 ## [0.8.0] - 2026-11-15
 
