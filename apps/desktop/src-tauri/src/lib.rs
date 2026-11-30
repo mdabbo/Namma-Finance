@@ -5620,8 +5620,9 @@ const APPLICATION_ID: &str = "com.mepfinance.app";
 /// Migration lineage after the v0.7.0 rebase. The baseline recreates schema 24
 /// and forward-only migrations carry it onward, so these describe the FILE
 /// sequence and are what distinguishes a rebased database from one built by the
-/// retired 0001..0024 development chain.
-const CURRENT_MIGRATION_VERSION: i64 = 7;
+/// retired 0001..0024 development chain. Raise the version with every new
+/// migration: backup validation refuses any database recording a higher one.
+const CURRENT_MIGRATION_VERSION: i64 = 10;
 const BASELINE_MIGRATION_DESCRIPTION: &str = "baseline_schema";
 
 #[derive(Debug, Clone, Serialize)]
@@ -7156,6 +7157,79 @@ mod financial_transaction_tests {
             }
             pool.close().await;
             assert!(validate_backup_path(&current).await.is_ok());
+        });
+    }
+
+    /// The versions of the migration files in this tree, in order. Read from the
+    /// folder so a new migration is covered without editing the tests that use it.
+    fn migration_file_versions() -> Vec<i64> {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let mut versions: Vec<i64> = std::fs::read_dir(folder)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name.ends_with(".sql"))
+            .map(|name| name[..4].parse().unwrap())
+            .collect();
+        versions.sort_unstable();
+        versions
+    }
+
+    /// Records applied migrations the way tauri-plugin-sql does, so validation
+    /// sees what it sees in an installed database.
+    async fn record_lineage(path: &std::path::Path, versions: &[i64]) {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(path))
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE IF NOT EXISTS _sqlx_migrations(version BIGINT PRIMARY KEY, description TEXT NOT NULL,             installed_on TEXT, success BOOLEAN NOT NULL, checksum BLOB, execution_time BIGINT);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for &version in versions {
+            let description = if version == 1 {
+                BASELINE_MIGRATION_DESCRIPTION
+            } else {
+                "forward_migration"
+            };
+            sqlx::query(
+                "INSERT INTO _sqlx_migrations(version,description,installed_on,success,checksum,execution_time)                  VALUES(?,?,datetime('now'),1,X'00',0)",
+            )
+            .bind(version)
+            .bind(description)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        pool.close().await;
+    }
+
+    /// An installed database records the whole migration chain. The limit that
+    /// refuses a newer chain stayed at 7 when migrations 8 to 10 were added, so
+    /// from 0.8.0 every backup was refused, and so was every restore, which
+    /// takes a safety backup of the live database first.
+    #[test]
+    fn a_database_with_every_shipped_migration_can_be_backed_up() {
+        tauri::async_runtime::block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let live = dir.path().join("live.db");
+            migrated_file(&live).await;
+            let versions = migration_file_versions();
+            record_lineage(&live, &versions).await;
+
+            let backup = dir.path().join("backup.db");
+            let info = create_sqlite_backup(&live, &backup).await.unwrap();
+            assert_eq!(info.database_version, CURRENT_SCHEMA_VERSION);
+
+            // A backup from a build with a migration this one does not know is
+            // still refused.
+            record_lineage(&backup, &[versions.last().unwrap() + 1]).await;
+            assert_eq!(
+                validate_backup_path(&backup).await.unwrap_err(),
+                "BACKUP_PREDATES_DATABASE_REBASE",
+            );
         });
     }
 
