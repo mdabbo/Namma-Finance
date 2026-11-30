@@ -30,6 +30,13 @@ follow Semantic Versioning.
   **Apply `docs/supabase-0025-expense-claims.sql` to the cloud project before
   installing this build: a schema-32 desktop cannot sync without it.**
 
+### Fixed
+
+- Backups and restores work again. From 0.8.0 the desktop refused every manual
+  and automatic backup, and every restore, with
+  `BACKUP_PREDATES_DATABASE_REBASE`, because the backup check did not accept
+  migrations added after 0.7.1.
+
 ## [0.8.0] - 2026-11-15
 
 ### Added
