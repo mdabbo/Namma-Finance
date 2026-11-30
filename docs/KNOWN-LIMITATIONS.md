@@ -1,6 +1,6 @@
 # Known limitations
 
-Current as of v0.7.1 (Beta), schema 29. Each entry states what the limitation
+Current as of v0.9.0 (Beta), schema 32. Each entry states what the limitation
 is, why it exists, and what to do about it.
 
 ## Database and migrations
@@ -20,7 +20,7 @@ procedure. v0.7.0 is unreleased, so no production database is affected.
 Rows written by a 0.6.x-era binary remain stamped `0.6.0` or `0.6.3`. They are
 not restamped, because `audit_logs` is append-only by trigger and because the
 old stamp is factually correct for those rows. Rows written from schema 27
-carry `0.7.0`; rows written from schema 28 onward carry `0.7.1`.
+carry the version of the build that wrote them.
 
 Consequence: `application_version` in `audit_logs` is a record of *what wrote
 the row*, not of the schema the database currently has. Reports that group by
@@ -47,12 +47,14 @@ and `stage_progress_log`, which ENGINEER can also write.
 
 What remains:
 
-- The rules are per table. An engineer cannot yet be limited to their own
-  records, because no login is linked to a `people` row.
+- The rules are per table, except time entries (`supabase-0021`) and expense
+  claims (`supabase-0025`), where an engineer login linked to a `people` row is
+  limited to its own records. A finance login, including one used on the phone,
+  is not bound by those narrower rules.
 - A cloud project that has not had the hardening script applied still grants
   full access to any authenticated login. Run the preflight to check.
-- Uploaded files in the `namaa-documents` bucket are readable only by the login
-  that uploaded them.
+- Uploaded files in the `namaa-documents` bucket are readable by the login that
+  uploaded them and, once `supabase-0025` is applied, by finance logins.
 - The local desktop database is not role-protected; roles there gate the UI
   only.
 
@@ -82,7 +84,7 @@ revision, and variation-order mutations are preserved as reviewable
 The Expo app writes only time entries, earned team payments (the desktop
 re-checks each payment and adds its expense) and expense claims (which become
 expenses only when accepted on the desktop); everything else financial stays
-on the desktop and is pinned to Expo SDK 54 because
-that is the newest SDK the public Expo Go client supports. Arabic renders with
-LTR layout, and there is no standalone APK yet. See
+on the desktop It installs from
+an APK built with EAS, is on Expo SDK 54, and has no over-the-air update. Team
+payments assume one syncing PC: a second would add its own linked expense. See
 [PHASE4-MOBILE.md](./PHASE4-MOBILE.md).

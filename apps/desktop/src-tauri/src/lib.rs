@@ -8023,6 +8023,9 @@ mod financial_transaction_tests {
     fn fresh_schema_27_database_starts_with_an_empty_audit_log() {
         tauri::async_runtime::block_on(async {
             let pool = migrated_pool().await;
+            // Startup stamps the running version after the migrations. A later
+            // release need not add a migration, so SQL alone can lag behind it.
+            stamp_runtime_release(&pool).await.unwrap();
             let schema: i64 = sqlx::query_scalar("PRAGMA user_version")
                 .fetch_one(&pool)
                 .await
