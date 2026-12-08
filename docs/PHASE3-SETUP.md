@@ -52,6 +52,11 @@ schema 23, run these forward-only files in the SQL Editor in this exact order:
     and without it every sync stops. Apply it BEFORE installing that desktop.
     Needs 0021 and 0013. Adds the claims table, its rules, and lets finance
     logins read receipt photos in the `namaa-documents` bucket.)
+19. `supabase-0026-quotations.sql` (**required before the first sync from
+    desktop schema 33**: a schema-33 desktop pulls and pushes the `quotations`
+    and `quotation_revisions` tables, and without them every sync stops. Apply
+    it BEFORE installing that desktop. Only adds the two tables and their rules;
+    every login with a role can read them, only ADMIN and ACCOUNTANT can write.)
 
 If migration 0014 rolls back on a cloud database that already contains expense
 rows, first resolve the exact duplicates reported by

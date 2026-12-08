@@ -627,6 +627,14 @@ const SYNC_TABLE_POLICIES: &[SyncTablePolicy] = &[
         table: "expense_claims",
         risk: SyncTableRisk::FinanciallyProtectedData,
     },
+    SyncTablePolicy {
+        table: "quotations",
+        risk: SyncTableRisk::FinanciallyProtectedData,
+    },
+    SyncTablePolicy {
+        table: "quotation_revisions",
+        risk: SyncTableRisk::ImmutableOrEventEvidence,
+    },
 ];
 
 fn sync_table_policy(table: &str) -> Option<&'static SyncTablePolicy> {
@@ -3015,6 +3023,357 @@ async fn reject_expense_claim_transaction(
     tx.commit().await.map_err(|e| e.to_string())
 }
 
+// ─── quotations (plan step D3, docs/QUOTATIONS-DESIGN.md) ────────────────────
+//
+// Two writes touch more than one row and so run here, each in ONE transaction:
+//   * creating a quotation reserves its number and writes the quotation with
+//     its first revision (R00) — a quotation never exists without one;
+//   * winning one creates (or picks) the project, creates the contract and its
+//     first contract revision, and records the outcome — a won quotation always
+//     points at a contract that exists, and no contract is created for a
+//     quotation that did not end up won.
+// Everything else (editing a draft, sending it, a new revision, lost or
+// cancelled) is one statement in quotations.ts, guarded by migration 0011.
+
+fn is_iso_date(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+}
+
+/// The commercial terms of one revision, as both commands and the TypeScript
+/// double check them.
+fn validate_quotation_terms(
+    value_minor: i64,
+    vat_bp: i64,
+    currency: &str,
+    fx_rate_micro: i64,
+    valid_until: &str,
+) -> Result<(), String> {
+    if value_minor < 0 {
+        return Err("QUOTATION_VALUE_INVALID".into());
+    }
+    if !(0..=10_000).contains(&vat_bp) {
+        return Err("QUOTATION_VAT_INVALID".into());
+    }
+    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+        return Err("QUOTATION_CURRENCY_INVALID".into());
+    }
+    if fx_rate_micro <= 0 || (currency == "EGP" && fx_rate_micro != 1_000_000) {
+        return Err("QUOTATION_FX_RATE_INVALID".into());
+    }
+    if !is_iso_date(valid_until) {
+        return Err("QUOTATION_VALID_UNTIL_INVALID".into());
+    }
+    Ok(())
+}
+
+async fn number_prefix(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    key: &str,
+    fallback: &str,
+) -> Result<String, String> {
+    let stored: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key=?")
+        .bind(key)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(stored
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or_else(|| fallback.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateQuotationInput {
+    client_id: i64,
+    title: String,
+    discipline: String,
+    project_type: Option<String>,
+    country: Option<String>,
+    city: Option<String>,
+    contact_name: Option<String>,
+    notes: Option<String>,
+    /// R00's terms.
+    value_minor: i64,
+    vat_bp: i64,
+    currency: String,
+    /// EGP per major unit × 1,000,000; exactly 1,000,000 for EGP.
+    fx_rate_micro: i64,
+    valid_until: String,
+    scope_summary: Option<String>,
+    /// The year the number is drawn from (QUO-<year>-NNNN).
+    year: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConvertQuotationInput {
+    quotation_id: i64,
+    /// Add the contract to this project of the same client; None creates one.
+    project_id: Option<i64>,
+    /// The new project's name; the quotation title when left out.
+    project_name: Option<String>,
+    /// YYYY-MM-DD: the contract's signed date and the quotation's outcome date.
+    signed_date: String,
+}
+
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct ConvertQuotationResult {
+    project_id: i64,
+    contract_id: i64,
+}
+
+#[tauri::command]
+async fn create_quotation_atomic(
+    db_instances: State<'_, DbInstances>,
+    input: CreateQuotationInput,
+) -> Result<i64, String> {
+    let pool = application_database_pool(&db_instances).await?;
+    create_quotation_transaction(&pool, input).await
+}
+
+#[tauri::command]
+async fn convert_quotation_atomic(
+    db_instances: State<'_, DbInstances>,
+    input: ConvertQuotationInput,
+) -> Result<ConvertQuotationResult, String> {
+    let pool = application_database_pool(&db_instances).await?;
+    convert_quotation_transaction(&pool, input).await
+}
+
+async fn create_quotation_transaction(
+    pool: &sqlx::SqlitePool,
+    input: CreateQuotationInput,
+) -> Result<i64, String> {
+    let title = input.title.trim().to_string();
+    if title.is_empty() {
+        return Err("QUOTATION_TITLE_REQUIRED".into());
+    }
+    validate_quotation_terms(
+        input.value_minor,
+        input.vat_bp,
+        &input.currency,
+        input.fx_rate_micro,
+        &input.valid_until,
+    )?;
+    let mut tx = begin_immediate(pool).await?;
+    let client: Option<Option<String>> =
+        sqlx::query_scalar("SELECT archived_at FROM clients WHERE id=?")
+            .bind(input.client_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| e.to_string())?;
+    match client {
+        None => return Err("QUOTATION_CLIENT_NOT_FOUND".into()),
+        Some(Some(_)) => return Err("QUOTATION_CLIENT_ARCHIVED".into()),
+        Some(None) => {}
+    }
+    let prefix = number_prefix(&mut tx, "quotation_number_prefix", "QUO").await?;
+    let number = reserve_next_number_in_tx(&mut tx, "QUOTATION", &prefix, input.year).await?;
+    let inserted = sqlx::query(
+        "INSERT INTO quotations (number,client_id,title,discipline,project_type,country,city,contact_name,notes)
+         VALUES (?,?,?,?,?,?,?,?,?)",
+    )
+    .bind(&number)
+    .bind(input.client_id)
+    .bind(&title)
+    .bind(&input.discipline)
+    .bind(&input.project_type)
+    .bind(&input.country)
+    .bind(&input.city)
+    .bind(&input.contact_name)
+    .bind(&input.notes)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    let quotation_id = inserted.last_insert_rowid();
+    sqlx::query(&format!(
+        "INSERT INTO quotation_revisions (quotation_id,revision_number,value_minor,vat_bp,currency,fx_rate_micro,valid_until,scope_summary,created_by)
+         VALUES (?,0,?,?,?,?,?,?,{CLAIM_DECIDED_BY_SQL})"
+    ))
+    .bind(quotation_id)
+    .bind(input.value_minor)
+    .bind(input.vat_bp)
+    .bind(&input.currency)
+    .bind(input.fx_rate_micro)
+    .bind(&input.valid_until)
+    .bind(&input.scope_summary)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(quotation_id)
+}
+
+async fn convert_quotation_transaction(
+    pool: &sqlx::SqlitePool,
+    input: ConvertQuotationInput,
+) -> Result<ConvertQuotationResult, String> {
+    if !is_iso_date(&input.signed_date) {
+        return Err("QUOTATION_SIGNED_DATE_INVALID".into());
+    }
+    let year: i64 = input.signed_date[0..4]
+        .parse()
+        .map_err(|_| "QUOTATION_SIGNED_DATE_INVALID".to_string())?;
+    let mut tx = begin_immediate(pool).await?;
+
+    let quotation = sqlx::query(
+        "SELECT number,client_id,title,discipline,project_type,country,city,outcome,archived_at
+         FROM quotations WHERE id=?",
+    )
+    .bind(input.quotation_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "QUOTATION_NOT_FOUND".to_string())?;
+    let outcome: Option<String> = quotation.try_get("outcome").map_err(|e| e.to_string())?;
+    if outcome.is_some() {
+        return Err("QUOTATION_ALREADY_DECIDED".into());
+    }
+    let archived: Option<String> = quotation.try_get("archived_at").map_err(|e| e.to_string())?;
+    if archived.is_some() {
+        return Err("QUOTATION_ARCHIVED".into());
+    }
+    let number: String = quotation.try_get("number").map_err(|e| e.to_string())?;
+    let client_id: i64 = quotation.try_get("client_id").map_err(|e| e.to_string())?;
+    let title: String = quotation.try_get("title").map_err(|e| e.to_string())?;
+
+    // The client accepted what was last SENT: a draft was never offered.
+    let latest = sqlx::query(
+        "SELECT value_minor,vat_bp,currency,fx_rate_micro,issued_at,scope_summary
+         FROM quotation_revisions WHERE quotation_id=? ORDER BY revision_number DESC LIMIT 1",
+    )
+    .bind(input.quotation_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| "QUOTATION_NOT_ISSUED".to_string())?;
+    let issued_at: Option<String> = latest.try_get("issued_at").map_err(|e| e.to_string())?;
+    if issued_at.is_none() {
+        return Err("QUOTATION_NOT_ISSUED".into());
+    }
+    let value_minor: i64 = latest.try_get("value_minor").map_err(|e| e.to_string())?;
+    let vat_bp: i64 = latest.try_get("vat_bp").map_err(|e| e.to_string())?;
+    let currency: String = latest.try_get("currency").map_err(|e| e.to_string())?;
+    let fx_rate_micro: i64 = latest.try_get("fx_rate_micro").map_err(|e| e.to_string())?;
+    let scope_summary: Option<String> = latest.try_get("scope_summary").map_err(|e| e.to_string())?;
+
+    // The contract is valued in its project's currency, so an existing project
+    // must already be in the currency the client accepted.
+    let (project_id, project_currency, project_fx) = if let Some(project_id) = input.project_id {
+        let project = sqlx::query(
+            "SELECT client_id,currency,fx_rate_micro,archived_at FROM projects WHERE id=?",
+        )
+        .bind(project_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "QUOTATION_PROJECT_NOT_FOUND".to_string())?;
+        let archived: Option<String> = project.try_get("archived_at").map_err(|e| e.to_string())?;
+        if archived.is_some() {
+            return Err("QUOTATION_PROJECT_ARCHIVED".into());
+        }
+        let project_client: i64 = project.try_get("client_id").map_err(|e| e.to_string())?;
+        if project_client != client_id {
+            return Err("QUOTATION_PROJECT_CLIENT_MISMATCH".into());
+        }
+        let project_currency: String = project.try_get("currency").map_err(|e| e.to_string())?;
+        if project_currency != currency {
+            return Err("QUOTATION_CURRENCY_MISMATCH".into());
+        }
+        let project_fx: i64 = project.try_get("fx_rate_micro").map_err(|e| e.to_string())?;
+        (project_id, project_currency, project_fx)
+    } else {
+        let name = input
+            .project_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .unwrap_or(&title)
+            .to_string();
+        let prefix = number_prefix(&mut tx, "project_code_prefix", "PRJ").await?;
+        let code = reserve_next_number_in_tx(&mut tx, "PROJECT", &prefix, year).await?;
+        let inserted = sqlx::query(
+            "INSERT INTO projects (code,name,client_id,country,city,discipline,project_type,status,currency,fx_rate_micro,start_date,progress_bp,description)
+             VALUES (?,?,?,?,?,?,?,'ACTIVE',?,?,?,0,?)",
+        )
+        .bind(&code)
+        .bind(&name)
+        .bind(client_id)
+        .bind(quotation.try_get::<Option<String>, _>("country").map_err(|e| e.to_string())?)
+        .bind(quotation.try_get::<Option<String>, _>("city").map_err(|e| e.to_string())?)
+        .bind(quotation.try_get::<String, _>("discipline").map_err(|e| e.to_string())?)
+        .bind(quotation.try_get::<Option<String>, _>("project_type").map_err(|e| e.to_string())?)
+        .bind(&currency)
+        .bind(fx_rate_micro)
+        .bind(&input.signed_date)
+        .bind(&scope_summary)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+        (inserted.last_insert_rowid(), currency.clone(), fx_rate_micro)
+    };
+
+    let prefix = number_prefix(&mut tx, "contract_number_prefix", "CON").await?;
+    let contract_number = reserve_next_number_in_tx(&mut tx, "CONTRACT", &prefix, year).await?;
+    let contract = sqlx::query(
+        "INSERT INTO contracts (project_id,number,title,value_minor,vat_bp,signed_date,notes)
+         VALUES (?,?,?,?,?,?,?)",
+    )
+    .bind(project_id)
+    .bind(&contract_number)
+    .bind(&title)
+    .bind(value_minor)
+    .bind(vat_bp)
+    .bind(&input.signed_date)
+    .bind(format!("From quotation {number}"))
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    let contract_id = contract.last_insert_rowid();
+    // Every contract starts with its first approved revision, exactly as
+    // create_contract_atomic writes it: certificates snapshot their terms from it.
+    sqlx::query(
+        "INSERT INTO contract_revisions (contract_id,revision_number,effective_date,contract_value_minor,vat_bp,retention_bp,withholding_bp,advance_minor,advance_recovery_method,payment_terms_days,currency,fx_rate_micro,reason,approved_at)
+         SELECT id,1,?,value_minor,vat_bp,retention_bp,withholding_bp,advance_minor,advance_recovery_method,payment_terms_days,?,?,'Initial contract terms',datetime('now')
+         FROM contracts WHERE id=?",
+    )
+    .bind(&input.signed_date)
+    .bind(&project_currency)
+    .bind(project_fx)
+    .bind(contract_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let decided = sqlx::query(
+        "UPDATE quotations SET outcome='WON', outcome_date=?, project_id=?, contract_id=?
+         WHERE id=? AND outcome IS NULL",
+    )
+    .bind(&input.signed_date)
+    .bind(project_id)
+    .bind(contract_id)
+    .bind(input.quotation_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+    if decided.rows_affected() != 1 {
+        return Err("QUOTATION_ALREADY_DECIDED".into());
+    }
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(ConvertQuotationResult {
+        project_id,
+        contract_id,
+    })
+}
+
 /// The payment itself, so the lifecycle and due-limit rules can be asserted
 /// directly by `cargo test` rather than only through the command wrapper.
 async fn create_person_payment_transaction(
@@ -4964,6 +5323,7 @@ const NUMBERING_SEQUENCE_TYPES: &[(&str, &str, &str, usize)] = &[
     ("CERTIFICATE", "payment_certificates", "number", 4),
     ("PAYMENT", "payments", "number", 4),
     ("EXPENSE", "expenses", "number", 4),
+    ("QUOTATION", "quotations", "number", 4),
 ];
 
 /// Reserve the next number in a sequence as one all-or-nothing operation.
@@ -5086,6 +5446,8 @@ const CONFLICT_TABLES: &[&str] = &[
     "expenses",
     "person_payments",
     "projects",
+    "quotations",
+    "quotation_revisions",
 ];
 
 /// Number-collision renumbering: sequence, settings key for the prefix, the
@@ -5126,6 +5488,13 @@ const COLLISION_CONFIG: &[(&str, &str, &str, &str, &str)] = &[
         "expense_number_prefix",
         "number",
         "date",
+    ),
+    (
+        "quotations",
+        "QUOTATION",
+        "quotation_number_prefix",
+        "number",
+        "created_at",
     ),
 ];
 
@@ -5614,7 +5983,7 @@ fn chrono_year_utc() -> i32 {
     year as i32
 }
 
-const CURRENT_SCHEMA_VERSION: i64 = 32;
+const CURRENT_SCHEMA_VERSION: i64 = 33;
 const CURRENT_APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const APPLICATION_ID: &str = "com.mepfinance.app";
 /// Migration lineage after the v0.7.0 rebase. The baseline recreates schema 24
@@ -5622,7 +5991,7 @@ const APPLICATION_ID: &str = "com.mepfinance.app";
 /// sequence and are what distinguishes a rebased database from one built by the
 /// retired 0001..0024 development chain. Raise the version with every new
 /// migration: backup validation refuses any database recording a higher one.
-const CURRENT_MIGRATION_VERSION: i64 = 10;
+const CURRENT_MIGRATION_VERSION: i64 = 11;
 const BASELINE_MIGRATION_DESCRIPTION: &str = "baseline_schema";
 
 #[derive(Debug, Clone, Serialize)]
@@ -6660,6 +7029,7 @@ mod financial_transaction_tests {
             include_str!("../migrations/0008_stage_progress_log.sql"),
             include_str!("../migrations/0009_assignment_contract_fees.sql"),
             include_str!("../migrations/0010_expense_claims.sql"),
+            include_str!("../migrations/0011_quotations.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
@@ -7069,6 +7439,7 @@ mod financial_transaction_tests {
             include_str!("../migrations/0008_stage_progress_log.sql"),
             include_str!("../migrations/0009_assignment_contract_fees.sql"),
             include_str!("../migrations/0010_expense_claims.sql"),
+            include_str!("../migrations/0011_quotations.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
@@ -7444,7 +7815,7 @@ mod financial_transaction_tests {
 
     #[test]
     fn sync_table_risk_mapping_classifies_every_mutable_table() {
-        assert_eq!(SYNC_TABLE_POLICIES.len(), 19);
+        assert_eq!(SYNC_TABLE_POLICIES.len(), 21);
 
         let simple = [
             "clients",
@@ -7468,6 +7839,7 @@ mod financial_transaction_tests {
             "expenses",
             "recurring_expenses",
             "expense_claims",
+            "quotations",
         ];
         for table in protected {
             assert_eq!(
@@ -7484,6 +7856,7 @@ mod financial_transaction_tests {
             "payment_certificate_allocations",
             "person_payments",
             "stage_progress_log",
+            "quotation_revisions",
         ];
         for table in evidence {
             assert_eq!(
@@ -7897,6 +8270,7 @@ mod financial_transaction_tests {
             include_str!("../migrations/0008_stage_progress_log.sql"),
             include_str!("../migrations/0009_assignment_contract_fees.sql"),
             include_str!("../migrations/0010_expense_claims.sql"),
+            include_str!("../migrations/0011_quotations.sql"),
         ] {
             sqlx::raw_sql(migration).execute(&pool).await.unwrap();
         }
@@ -10341,6 +10715,323 @@ mod financial_transaction_tests {
             assert_eq!(after, 1, "rolled back with its cache row");
         });
     }
+
+    // ─── quotations (D3) ─────────────────────────────────────────────────
+
+    /// Two clients, one live project per client.
+    async fn quotation_fixture(pool: &sqlx::SqlitePool) {
+        sqlx::raw_sql(
+            "INSERT INTO clients(name) VALUES('Quote Co');
+             INSERT INTO clients(name) VALUES('Other Co');
+             INSERT INTO clients(name,archived_at) VALUES('Gone Co',datetime('now'));
+             INSERT INTO projects(code,name,client_id,currency,fx_rate_micro) VALUES('PRJ-2026-800','Existing',1,'EGP',1000000);
+             INSERT INTO projects(code,name,client_id,currency,fx_rate_micro) VALUES('PRJ-2026-801','Elsewhere',2,'EGP',1000000);
+             INSERT INTO projects(code,name,client_id,currency,fx_rate_micro) VALUES('PRJ-2026-802','Dollars',1,'USD',50000000);",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn new_quotation(client_id: i64) -> CreateQuotationInput {
+        CreateQuotationInput {
+            client_id,
+            title: "MEP design, Villa 12".into(),
+            discipline: "MULTI".into(),
+            project_type: Some("Residential".into()),
+            country: Some("Egypt".into()),
+            city: Some("New Cairo".into()),
+            contact_name: None,
+            notes: None,
+            value_minor: 250_000_00,
+            vat_bp: 1400,
+            currency: "EGP".into(),
+            fx_rate_micro: 1_000_000,
+            valid_until: "2026-12-31".into(),
+            scope_summary: Some("HVAC, plumbing, fire".into()),
+            year: 2026,
+        }
+    }
+
+    async fn issue_latest(pool: &sqlx::SqlitePool, quotation_id: i64) {
+        sqlx::query(
+            "UPDATE quotation_revisions SET issued_at='2026-12-01'
+             WHERE quotation_id=? AND revision_number=(SELECT MAX(revision_number) FROM quotation_revisions WHERE quotation_id=?)",
+        )
+        .bind(quotation_id)
+        .bind(quotation_id)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    fn win(quotation_id: i64, project_id: Option<i64>) -> ConvertQuotationInput {
+        ConvertQuotationInput {
+            quotation_id,
+            project_id,
+            project_name: None,
+            signed_date: "2026-12-08".into(),
+        }
+    }
+
+    async fn count(pool: &sqlx::SqlitePool, table: &str) -> i64 {
+        sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[test]
+    fn creating_a_quotation_numbers_it_and_writes_r00() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let first = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            let second = create_quotation_transaction(&pool, new_quotation(2)).await.unwrap();
+
+            let numbers: Vec<String> =
+                sqlx::query_scalar("SELECT number FROM quotations WHERE id IN (?,?) ORDER BY id")
+                    .bind(first)
+                    .bind(second)
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(numbers, ["QUO-2026-0001", "QUO-2026-0002"]);
+
+            let r00 = sqlx::query(
+                "SELECT revision_number,value_minor,vat_bp,currency,valid_until,issued_at,sync_uuid
+                 FROM quotation_revisions WHERE quotation_id=?",
+            )
+            .bind(first)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(r00.get::<i64, _>("revision_number"), 0);
+            assert_eq!(r00.get::<i64, _>("value_minor"), 250_000_00);
+            assert_eq!(r00.get::<Option<String>, _>("issued_at"), None, "a new quotation is a draft");
+            assert!(r00.get::<Option<String>, _>("sync_uuid").is_some());
+        });
+    }
+
+    #[test]
+    fn a_quotation_uses_the_prefix_from_settings() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            sqlx::query("INSERT INTO settings(key,value) VALUES('quotation_number_prefix','OFR')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            let number: String = sqlx::query_scalar("SELECT number FROM quotations WHERE id=?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(number, "OFR-2026-0001");
+        });
+    }
+
+    #[test]
+    fn creating_a_quotation_refuses_bad_terms_and_leaves_nothing_behind() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let cases: Vec<(CreateQuotationInput, &str)> = vec![
+                (CreateQuotationInput { title: "  ".into(), ..new_quotation(1) }, "QUOTATION_TITLE_REQUIRED"),
+                (CreateQuotationInput { value_minor: -1, ..new_quotation(1) }, "QUOTATION_VALUE_INVALID"),
+                (CreateQuotationInput { vat_bp: 10_001, ..new_quotation(1) }, "QUOTATION_VAT_INVALID"),
+                (CreateQuotationInput { currency: "usd".into(), ..new_quotation(1) }, "QUOTATION_CURRENCY_INVALID"),
+                (CreateQuotationInput { fx_rate_micro: 2_000_000, ..new_quotation(1) }, "QUOTATION_FX_RATE_INVALID"),
+                (CreateQuotationInput { valid_until: "31/12/2026".into(), ..new_quotation(1) }, "QUOTATION_VALID_UNTIL_INVALID"),
+                (new_quotation(99), "QUOTATION_CLIENT_NOT_FOUND"),
+                (new_quotation(3), "QUOTATION_CLIENT_ARCHIVED"),
+            ];
+            for (input, expected) in cases {
+                assert_eq!(create_quotation_transaction(&pool, input).await.unwrap_err(), expected);
+            }
+            assert_eq!(count(&pool, "quotations").await, 0);
+            assert_eq!(count(&pool, "quotation_revisions").await, 0);
+            let reserved: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM numbering_sequences WHERE sequence_type='QUOTATION'",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(reserved, 0, "a refused quotation reserves no number");
+        });
+    }
+
+    #[test]
+    fn winning_a_quotation_creates_its_project_and_contract_in_one_step() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            issue_latest(&pool, id).await;
+            let won = convert_quotation_transaction(&pool, win(id, None)).await.unwrap();
+
+            let project = sqlx::query("SELECT code,name,client_id,currency,city,start_date,description FROM projects WHERE id=?")
+                .bind(won.project_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert!(project.get::<String, _>("code").starts_with("PRJ-2026-"));
+            assert_eq!(project.get::<String, _>("name"), "MEP design, Villa 12");
+            assert_eq!(project.get::<i64, _>("client_id"), 1);
+            assert_eq!(project.get::<Option<String>, _>("city").as_deref(), Some("New Cairo"));
+            assert_eq!(project.get::<Option<String>, _>("start_date").as_deref(), Some("2026-12-08"));
+
+            let contract = sqlx::query("SELECT number,value_minor,vat_bp,signed_date,notes FROM contracts WHERE id=?")
+                .bind(won.contract_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(contract.get::<String, _>("number"), "CON-2026-0001");
+            assert_eq!(contract.get::<i64, _>("value_minor"), 250_000_00);
+            assert_eq!(contract.get::<i64, _>("vat_bp"), 1400);
+            assert_eq!(contract.get::<Option<String>, _>("notes").as_deref(), Some("From quotation QUO-2026-0001"));
+
+            let revisions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contract_revisions WHERE contract_id=? AND revision_number=1 AND approved_at IS NOT NULL")
+                .bind(won.contract_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(revisions, 1, "the contract starts with its initial approved terms");
+
+            let quotation = sqlx::query("SELECT outcome,outcome_date,project_id,contract_id FROM quotations WHERE id=?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(quotation.get::<Option<String>, _>("outcome").as_deref(), Some("WON"));
+            assert_eq!(quotation.get::<Option<String>, _>("outcome_date").as_deref(), Some("2026-12-08"));
+            assert_eq!(quotation.get::<Option<i64>, _>("project_id"), Some(won.project_id));
+            assert_eq!(quotation.get::<Option<i64>, _>("contract_id"), Some(won.contract_id));
+        });
+    }
+
+    #[test]
+    fn a_quotation_can_be_won_into_an_existing_project_of_the_same_client() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let projects_before = count(&pool, "projects").await;
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            issue_latest(&pool, id).await;
+            let won = convert_quotation_transaction(&pool, win(id, Some(1))).await.unwrap();
+            assert_eq!(won.project_id, 1);
+            assert_eq!(count(&pool, "projects").await, projects_before, "no new project");
+        });
+    }
+
+    #[test]
+    fn winning_is_refused_without_a_trace_when_it_cannot_be_honoured() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let draft = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            let sent = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            issue_latest(&pool, sent).await;
+            let before = (count(&pool, "projects").await, count(&pool, "contracts").await);
+
+            let cases: Vec<(ConvertQuotationInput, &str)> = vec![
+                (win(draft, None), "QUOTATION_NOT_ISSUED"),
+                (win(999, None), "QUOTATION_NOT_FOUND"),
+                (win(sent, Some(2)), "QUOTATION_PROJECT_CLIENT_MISMATCH"),
+                (win(sent, Some(3)), "QUOTATION_CURRENCY_MISMATCH"),
+                (win(sent, Some(77)), "QUOTATION_PROJECT_NOT_FOUND"),
+                (ConvertQuotationInput { signed_date: "2026-1-8".into(), ..win(sent, None) }, "QUOTATION_SIGNED_DATE_INVALID"),
+            ];
+            for (input, expected) in cases {
+                assert_eq!(convert_quotation_transaction(&pool, input).await.unwrap_err(), expected);
+            }
+            assert_eq!((count(&pool, "projects").await, count(&pool, "contracts").await), before);
+
+            // Won once; the second attempt changes nothing.
+            convert_quotation_transaction(&pool, win(sent, None)).await.unwrap();
+            let after_first = (count(&pool, "projects").await, count(&pool, "contracts").await);
+            assert_eq!(
+                convert_quotation_transaction(&pool, win(sent, None)).await.unwrap_err(),
+                "QUOTATION_ALREADY_DECIDED"
+            );
+            assert_eq!((count(&pool, "projects").await, count(&pool, "contracts").await), after_first);
+        });
+    }
+
+    #[test]
+    fn a_failure_after_the_contract_is_written_rolls_the_whole_win_back() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            issue_latest(&pool, id).await;
+            let before = (count(&pool, "projects").await, count(&pool, "contracts").await, count(&pool, "contract_revisions").await);
+            sqlx::raw_sql(
+                "CREATE TRIGGER fail_win BEFORE UPDATE OF outcome ON quotations
+                 BEGIN SELECT RAISE(ABORT,'injected'); END",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            assert!(convert_quotation_transaction(&pool, win(id, None)).await.is_err());
+            assert_eq!(
+                (count(&pool, "projects").await, count(&pool, "contracts").await, count(&pool, "contract_revisions").await),
+                before,
+                "no project or contract survives a win that was not recorded"
+            );
+        });
+    }
+
+    #[test]
+    fn sent_revisions_and_decided_quotations_are_evidence() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            issue_latest(&pool, id).await;
+            let edit = sqlx::query("UPDATE quotation_revisions SET value_minor=1 WHERE quotation_id=?")
+                .bind(id)
+                .execute(&pool)
+                .await;
+            assert!(edit.unwrap_err().to_string().contains("ISSUED_QUOTATION_REVISION_IMMUTABLE"));
+
+            convert_quotation_transaction(&pool, win(id, None)).await.unwrap();
+            let rename = sqlx::query("UPDATE quotations SET title='Changed' WHERE id=?")
+                .bind(id)
+                .execute(&pool)
+                .await;
+            assert!(rename.unwrap_err().to_string().contains("QUOTATION_DECIDED_IMMUTABLE"));
+
+            let delete = sqlx::query("DELETE FROM quotations WHERE id=?").bind(id).execute(&pool).await;
+            assert!(delete.unwrap_err().to_string().contains("PROTECTED_RECORD_USE_ARCHIVE"));
+
+            // Archiving is still allowed: it is not a change to what was offered.
+            sqlx::query("UPDATE quotations SET archived_at=datetime('now'),archive_reason='tidy' WHERE id=?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        });
+    }
+
+    #[test]
+    fn the_outcome_shape_is_enforced_by_the_schema() {
+        tauri::async_runtime::block_on(async {
+            let pool = migrated_pool().await;
+            quotation_fixture(&pool).await;
+            let id = create_quotation_transaction(&pool, new_quotation(1)).await.unwrap();
+            for (sql, why) in [
+                ("UPDATE quotations SET outcome='LOST',outcome_date='2026-12-08' WHERE id=?", "lost without a reason"),
+                ("UPDATE quotations SET outcome='WON',outcome_date='2026-12-08' WHERE id=?", "won without a contract"),
+                ("UPDATE quotations SET project_id=1 WHERE id=?", "an open quotation pointing at a project"),
+                ("UPDATE quotations SET outcome='LOST' WHERE id=?", "an outcome without its date"),
+            ] {
+                let result = sqlx::query(sql).bind(id).execute(&pool).await;
+                assert!(result.is_err(), "{why} must be refused");
+            }
+        });
+    }
 }
 
 /// Opens the application log folder in the system file manager. Used by
@@ -10455,6 +11146,12 @@ pub fn run() {
             sql: include_str!("../migrations/0010_expense_claims.sql"),
             kind: MigrationKind::Up,
         },
+        Migration {
+            version: 11,
+            description: "quotations",
+            sql: include_str!("../migrations/0011_quotations.sql"),
+            kind: MigrationKind::Up,
+        },
     ];
 
     tauri::Builder::default()
@@ -10501,6 +11198,8 @@ pub fn run() {
             delete_person_payment_atomic,
             accept_expense_claim_atomic,
             reject_expense_claim_atomic,
+            create_quotation_atomic,
+            convert_quotation_atomic,
             cancel_assignment_atomic,
             create_milestone_certificates_atomic,
             create_project_atomic,

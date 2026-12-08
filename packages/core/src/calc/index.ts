@@ -16,3 +16,4 @@ export * from "./aging";
 export * from "./collectionStatus";
 export * from "./costs";
 export * from "./dashboard";
+export * from "./quotations";

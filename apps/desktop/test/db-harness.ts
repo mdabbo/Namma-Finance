@@ -29,6 +29,7 @@ const MIGRATIONS = [
   "0008_stage_progress_log.sql",
   "0009_assignment_contract_fees.sql",
   "0010_expense_claims.sql",
+  "0011_quotations.sql",
 ];
 
 let db: DatabaseSync | null = null;

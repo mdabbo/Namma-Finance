@@ -179,6 +179,26 @@ export const SYNC_TABLES: SyncTableSpec[] = [
       { column: "category_id", parent: "expense_categories" },
     ],
   },
+  {
+    // Price offers before a contract (migration 0011, docs/supabase-0026-quotations.sql).
+    // After contracts: a won quotation points at the project and contract it became.
+    name: "quotations",
+    columns: ["number", "client_id", "title", "discipline", "project_type", "country", "city", "contact_name",
+      "outcome", "outcome_date", "outcome_reason", "project_id", "contract_id", "notes", "created_at",
+      "archived_at", "archived_by", "archive_reason"],
+    fks: [
+      { column: "client_id", parent: "clients" },
+      { column: "project_id", parent: "projects" },
+      { column: "contract_id", parent: "contracts" },
+    ],
+  },
+  {
+    // Append-only R00, R01 ...; a sent one is evidence.
+    name: "quotation_revisions",
+    columns: ["quotation_id", "revision_number", "value_minor", "vat_bp", "currency", "fx_rate_micro", "valid_until",
+      "issued_at", "scope_summary", "change_reason", "created_at", "created_by"],
+    fks: [{ column: "quotation_id", parent: "quotations" }],
+  },
 ];
 
 /** Financial facts which must never use silent last-write-wins. */
@@ -187,8 +207,10 @@ export const CONFLICT_PROTECTED_TABLES = new Set([
   "payment_certificate_allocations", "project_assignments", "expenses", "person_payments",
   // A phone edit racing a desktop decision must surface, never silently undo it.
   "expense_claims",
+  // A decision (won, lost) or a sent revision racing an edit must surface.
+  "quotations", "quotation_revisions",
 ]);
 
 export const NUMBER_COLLISION_TABLES = new Set([
-  "projects", "contracts", "payment_certificates", "payments", "expenses",
+  "projects", "contracts", "payment_certificates", "payments", "expenses", "quotations",
 ]);

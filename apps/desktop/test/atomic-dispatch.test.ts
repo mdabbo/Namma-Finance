@@ -141,6 +141,23 @@ describe("every multi-statement write dispatches to its Rust command", () => {
     expect(invoke).toHaveBeenCalledWith("reject_expense_claim_atomic", { input: { claimId: 7, reason: "Personal purchase" } });
   });
 
+  it("quotation create/convert, with the field names lib.rs deserialises", async () => {
+    const quotations = await import("../src/repositories/quotations");
+    const input = {
+      clientId: 3, title: "MEP design", discipline: "MULTI", projectType: null, country: null, city: null, contactName: null,
+      notes: null, valueMinor: 100, vatBp: 1400, currency: "EGP", fxRateMicro: 1_000_000, validUntil: "2026-12-31",
+      scopeSummary: null, year: 2026,
+    };
+    invoke.mockResolvedValue(9);
+    await expect(quotations.createQuotation(input)).resolves.toBe(9);
+    expect(invoke).toHaveBeenCalledWith("create_quotation_atomic", { input });
+
+    invoke.mockResolvedValue({ projectId: 4, contractId: 5 });
+    const convert = { quotationId: 9, projectId: null, projectName: "Villa", signedDate: "2026-12-08" };
+    await expect(quotations.convertQuotation(convert)).resolves.toEqual({ projectId: 4, contractId: 5 });
+    expect(invoke).toHaveBeenCalledWith("convert_quotation_atomic", { input: convert });
+  });
+
   it("number reservation", async () => {
     const { reserveNextNumberWithinExistingLock } = await import("../src/repositories/numbering");
     invoke.mockResolvedValue("PAY-2026-0001");

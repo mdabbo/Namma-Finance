@@ -131,6 +131,7 @@ async function numberCollision(spec: SyncTableSpec, values: Record<string, unkno
   if (!NUMBER_COLLISION_TABLES.has(spec.name)) return null;
   if (spec.name === "projects") return selectOne(`SELECT * FROM projects WHERE code=$1 AND sync_uuid<>$2`, [values.code, uuid]);
   if (spec.name === "expenses") return selectOne(`SELECT * FROM expenses WHERE number=$1 AND sync_uuid<>$2`, [values.number, uuid]);
+  if (spec.name === "quotations") return selectOne(`SELECT * FROM quotations WHERE number=$1 AND sync_uuid<>$2`, [values.number, uuid]);
   if (spec.name === "contracts") return selectOne(`SELECT * FROM contracts WHERE project_id=$1 AND number=$2 AND sync_uuid<>$3`, [values.project_id, values.number, uuid]);
   return selectOne(`SELECT * FROM ${spec.name} WHERE contract_id=$1 AND number=$2 AND sync_uuid<>$3`, [values.contract_id, values.number, uuid]);
 }

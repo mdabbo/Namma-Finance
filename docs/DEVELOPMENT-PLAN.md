@@ -522,6 +522,13 @@ Nothing exists before a contract. Add quotations (number, client, value,
 status, validity) that convert into a contract. Read-only derivation of win rate
 and pipeline value.
 
+**Status (2026-12-08):** design approved (`docs/QUOTATIONS-DESIGN.md`, owner
+took the defaults). PR 1 built on `feat/quotations`: migration 0011 (schema 33),
+`create_quotation_atomic` and `convert_quotation_atomic`, the repository, the
+calculations in `@mep/core`, sync and `docs/supabase-0026-quotations.sql`.
+Still to do: PR 2 (Quotations list and quotation page) and PR 3 (Won dialog,
+client tab, dashboard KPIs, English and Arabic).
+
 ### D4. Budget versus actual
 
 No budget concept exists. Per project: a budget by expense category, compared
