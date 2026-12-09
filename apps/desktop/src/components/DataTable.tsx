@@ -1,4 +1,5 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { readHiddenColumns, toggleHiddenColumn, writeHiddenColumns } from "../lib/columnVisibility";
 import { isFormulaInjectionRisk } from "../lib/export";
 import { useTranslation } from "react-i18next";
 import { logError } from "../lib/logger";
@@ -9,6 +10,7 @@ import {
   BookmarkPlus,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   FileDown,
   FilterX,
   Pencil,
@@ -68,6 +70,7 @@ interface DataTableProps<T> {
   emptyMessage?: string;
   initialSort?: { key: string; dir: "asc" | "desc" };
   pageSize?: number;
+  /** Fixes this table's row height. Left out, the table follows the user's density setting. */
   density?: "comfortable" | "compact";
   loading?: boolean;
   /** File name (without extension) enabling CSV export of the filtered rows. */
@@ -128,7 +131,7 @@ export function DataTable<T>({
   emptyMessage,
   initialSort,
   pageSize = 25,
-  density = "comfortable",
+  density,
   loading = false,
   exportName,
   viewKey,
@@ -145,6 +148,37 @@ export function DataTable<T>({
   const [namingView, setNamingView] = useState(false);
   const [renamingView, setRenamingView] = useState(false);
   const [viewName, setViewName] = useState("");
+
+  // Column chooser: available on any table that has a stable key to remember
+  // the choice under. Columns without a header (row actions) always stay.
+  const columnsKey = viewKey ?? exportName;
+  const hideableKeys = columns.filter((column) => column.header.trim() !== "").map((column) => column.key);
+  const [hiddenColumns, setHiddenColumns] = useState<string[]>(() =>
+    columnsKey ? readHiddenColumns(columnsKey, hideableKeys) : [],
+  );
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const chooserRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!chooserOpen) return;
+    const close = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !chooserRef.current?.contains(event.target as Node)) {
+        setChooserOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [chooserOpen]);
+  const shownColumns = columns.filter((column) => !hiddenColumns.includes(column.key));
+
+  function toggleColumn(key: string) {
+    const next = toggleHiddenColumn(hiddenColumns, key, hideableKeys);
+    setHiddenColumns(next);
+    if (columnsKey) writeHiddenColumns(columnsKey, next);
+  }
 
   const currentFilters = filters ?? {};
   const activeView = views.find((view) => view.name === activeViewName) ?? null;
@@ -376,6 +410,41 @@ export function DataTable<T>({
                   onClick={resetFilters}
                 />
               )}
+              {columnsKey && (
+                <div className="relative" ref={chooserRef}>
+                  <IconButton
+                    label={t("common.columns")}
+                    icon={Columns3}
+                    size="sm"
+                    aria-expanded={chooserOpen}
+                    onClick={() => setChooserOpen((open) => !open)}
+                  />
+                  {chooserOpen && (
+                    <div
+                      role="group"
+                      aria-label={t("common.columns")}
+                      data-testid="column-chooser"
+                      className="absolute end-0 top-full z-30 mt-1 max-h-72 w-56 overflow-y-auto rounded-lg border border-border-subtle bg-surface p-2 shadow-[var(--shadow-panel)]"
+                    >
+                      {columns
+                        .filter((column) => hideableKeys.includes(column.key))
+                        .map((column) => (
+                          <label
+                            key={column.key}
+                            className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-surface-subtle"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={!hiddenColumns.includes(column.key)}
+                              onChange={() => toggleColumn(column.key)}
+                            />
+                            <span className="truncate">{column.header}</span>
+                          </label>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {exportName && (
                 <IconButton
                   label={t("common.exportCsv")}
@@ -392,7 +461,7 @@ export function DataTable<T>({
         <Table>
           <TableHead>
             <TableRow>
-              {columns.map((column) => (
+              {shownColumns.map((column) => (
                 <TableHeaderCell
                   key={column.key}
                   style={column.width ? { width: column.width } : undefined}
@@ -452,9 +521,10 @@ export function DataTable<T>({
                     "cursor-pointer hover:bg-brand-50/60 focus-visible:bg-brand-50/60 focus-visible:outline-none dark:hover:bg-slate-800/60 dark:focus-visible:bg-slate-800/60",
                 )}
               >
-                {columns.map((column) => (
+                {shownColumns.map((column) => (
                   <TableCell
                     key={column.key}
+                    data-density-auto={density === undefined ? "" : undefined}
                     className={cx(
                       cellPadding,
                       column.align === "end" ? "text-end tnum" : "text-start",

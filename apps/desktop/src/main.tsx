@@ -6,7 +6,8 @@ import { useTranslation } from "react-i18next";
 import "./fonts";
 import "./styles.css";
 import { initI18n } from "./lib/i18n";
-import { applyTheme, loadSettings } from "./lib/settings";
+import { loadSettings } from "./lib/settings";
+import { DEFAULT_DISPLAY, applyDisplayPreferences, type DisplayPreferences } from "./lib/displayPrefs";
 import { isLockEnabled } from "./lib/lock";
 import { LockScreen } from "./components/LockScreen";
 import { finalizePendingBackupMetadata, runDailyBackupIfDue } from "./repositories/backups";
@@ -141,7 +142,7 @@ function StartupCompatibilityError({ error }: { error: unknown }) {
 async function bootstrap() {
   installGlobalErrorLogging();
   let language = "ar";
-  let theme: "light" | "dark" = "light";
+  let display: DisplayPreferences = DEFAULT_DISPLAY;
   let startupError: unknown = null;
   try {
     await getRuntimeReleaseInfo();
@@ -155,13 +156,13 @@ async function bootstrap() {
       await finalizePendingBackupMetadata();
       const settings = await loadSettings();
       language = settings.language;
-      theme = settings.theme;
+      display = { theme: settings.theme, fontScale: settings.fontScale, tableDensity: settings.tableDensity };
     } catch (err) {
       logError("failed to load settings, using defaults", err);
     }
   }
   initI18n(language);
-  applyTheme(theme);
+  applyDisplayPreferences(display);
 
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
