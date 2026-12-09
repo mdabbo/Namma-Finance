@@ -4,7 +4,10 @@ import { type WorkspaceFinancials } from "../../repositories/financials";
 import { type ProjectListItem } from "../../repositories/projects";
 import { type AuditRecord } from "../../repositories/audit";
 import { Badge, Card, EmptyState, RatioBar, SectionHeader, cx } from "../../components/ui";
-import { useFormat } from "../../lib/format";
+import { assessProjectHealth } from "@mep/core";
+import { todayIso, useFormat } from "../../lib/format";
+import { ProgressRing } from "../../components/ProgressRing";
+import { ProjectHealthBadge } from "../../components/ProjectHealthBadge";
 import { useBaseMoney } from "../../lib/baseCurrency";
 import { StagesTab } from "./StagesTab";
 import { projectAttentionSummary, readModelAmount, type ProjectFinanceView, type ProjectWorkspaceTab } from "./projectWorkspaceModel";
@@ -68,8 +71,62 @@ export function ProjectSummary({
     teamPayables: financials?.teamPayables ?? [],
   });
 
+  // Health needs overdue certificates; for a role that cannot see finance the
+  // schedule alone still tells time used against progress.
+  const health = assessProjectHealth(
+    { ...project, overdueCertificates: fin?.overdueCertificates ?? 0 },
+    todayIso(),
+  );
+  const timeUsedBp = health?.timeUsedBp ?? null;
+
   return (
     <div className="space-y-5">
+      <Card className="p-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="heading-section">{t("health.atAGlance")}</h2>
+          {health && <ProjectHealthBadge assessment={health} />}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="project-rings">
+          <ProgressRing
+            label={t("projects.progress")}
+            ratioBp={project.progressBp}
+            valueText={fmt.percent(project.progressBp)}
+            detail={t(`status.${project.status}`)}
+          />
+          <ProgressRing
+            label={t("health.timeUsedLabel")}
+            ratioBp={timeUsedBp}
+            valueText={timeUsedBp === null ? "—" : fmt.percent(timeUsedBp)}
+            detail={
+              project.startDate && project.endDate
+                ? `${fmt.date(project.startDate)} – ${fmt.date(project.endDate)}`
+                : t("health.NO_SCHEDULE")
+            }
+            tone={
+              timeUsedBp !== null && timeUsedBp - project.progressBp >= 1_000 ? "warning" : "muted"
+            }
+          />
+          {showFinancials && (
+            <>
+              <ProgressRing
+                label={t("health.ringCertified")}
+                ratioBp={fin ? fin.certifiedRatioBp : null}
+                valueText={readModelAmount(fin, (f) => fmt.percent(f.certifiedRatioBp))}
+                detail={readModelAmount(fin, (f) => base.format(f.revenueReporting))}
+                tone="accent"
+              />
+              <ProgressRing
+                label={t("health.ringCollected")}
+                ratioBp={fin ? fin.collectionRatioBp : null}
+                valueText={readModelAmount(fin, (f) => fmt.percent(f.collectionRatioBp))}
+                detail={readModelAmount(fin, (f) => base.format(f.certificateCollectionsReporting))}
+                tone="success"
+              />
+            </>
+          )}
+        </div>
+      </Card>
+
       {showFinancials && (
         <section>
           <SectionHeader
@@ -87,7 +144,7 @@ export function ProjectSummary({
             Tone and hint follow the same rule: a colour or a percentage
             asserted over an absent figure is the same claim in another form.
           */}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <ProjectMetric
               label={t("cash.contractValueExcludingVat")}
               value={readModelAmount(fin, (f) => base.format(f.contractValueReporting))}
@@ -117,6 +174,21 @@ export function ProjectSummary({
               value={readModelAmount(cost, (c) => base.format(c.actualProfitReporting))}
               hint={cost ? fmt.percent(cost.actualMarginBp) : undefined}
               tone={cost ? (cost.actualProfitReporting >= 0 ? "success" : "danger") : "neutral"}
+            />
+            {/*
+              The estimate at completion: contract revenue against the larger
+              of what is already incurred and what is committed. Derived in the
+              core (computeProjectCostProfile), never stored.
+            */}
+            <ProjectMetric
+              label={t("costs.forecast")}
+              value={readModelAmount(cost, (c) => base.format(c.forecastCostReporting))}
+            />
+            <ProjectMetric
+              label={t("costs.forecastProfit")}
+              value={readModelAmount(cost, (c) => base.format(c.forecastProfitReporting))}
+              hint={cost ? fmt.percent(cost.forecastMarginBp) : undefined}
+              tone={cost ? (cost.forecastProfitReporting >= 0 ? "success" : "danger") : "neutral"}
             />
           </div>
         </section>

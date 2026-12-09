@@ -2,14 +2,15 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
-import { currencyInfo, type ProjectStatus } from "@mep/core";
+import { PROJECT_HEALTH_ORDER, assessProjectHealth, currencyInfo, type ProjectStatus } from "@mep/core";
 import { useProjectMutations, useProjects, nextProjectCode, projectCascadeInfo, type ProjectListItem } from "../../repositories/projects";
 import { useWorkspaceFinancials } from "../../repositories/financials";
 import { useSettings } from "../../lib/settings";
 import { DataTable, type Column } from "../../components/DataTable";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Badge, Button, PageHeader, RatioBar, Select } from "../../components/ui";
-import { minorToInput, useFormat } from "../../lib/format";
+import { minorToInput, todayIso, useFormat } from "../../lib/format";
+import { ProjectHealthBadge } from "../../components/ProjectHealthBadge";
 import { useBaseMoney } from "../../lib/baseCurrency";
 import type { SavedViewFilters } from "../../lib/savedViews";
 import { readModelDisplay, readModelExport } from "../../lib/readModel";
@@ -63,6 +64,14 @@ export function ProjectsPage() {
   }
 
   const finOf = (id: number) => financials?.projects.find((f) => f.project.id === id);
+
+  // Health needs the project's overdue certificates, so it waits for the read
+  // model like every other figure here rather than judging a project without them.
+  const today = todayIso();
+  const healthOf = (p: ProjectListItem) => {
+    const fin = finOf(p.id);
+    return fin ? assessProjectHealth({ ...p, overdueCertificates: fin.overdueCertificates }, today) : undefined;
+  };
 
   const readyProjectIds = new Set(
     financials?.readyToCollect.map((item) => item.projectId) ?? [],
@@ -123,6 +132,24 @@ export function ProjectsPage() {
       value: (p) => p.status,
       render: (p) => <Badge value={p.status} label={t(`status.${p.status}`)} />,
       width: "110px",
+    },
+    {
+      key: "health",
+      header: t("health.column"),
+      // Worst first when sorted ascending; projects that are not assessed sort last.
+      value: (p) => {
+        const health = healthOf(p)?.health;
+        return health ? PROJECT_HEALTH_ORDER.indexOf(health) : PROJECT_HEALTH_ORDER.length;
+      },
+      exportValue: (p) => {
+        const health = healthOf(p)?.health;
+        return health ? t(`health.${health}`) : "";
+      },
+      render: (p) => {
+        const assessment = healthOf(p);
+        return assessment ? <ProjectHealthBadge assessment={assessment} /> : <span className="text-muted">—</span>;
+      },
+      width: "120px",
     },
     {
       key: "actions",

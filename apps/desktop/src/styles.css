@@ -101,8 +101,20 @@
 
 body {
   @apply bg-canvas text-foreground font-sans antialiased;
-  font-size: 14px;
+  /* 14px at the default root size; rem so the text-size setting scales it. */
+  font-size: 0.875rem;
   line-height: 1.5;
+}
+
+/* Text size "large": every rem-based size and spacing grows together, like a zoom. */
+:root[data-font-scale="large"] {
+  font-size: 112.5%;
+}
+
+/* Table density "compact": only tables that follow the user setting (DataTable without a fixed density). */
+:root[data-density="compact"] td[data-density-auto] {
+  padding-top: 0.375rem;
+  padding-bottom: 0.375rem;
 }
 
 button,
@@ -167,6 +179,17 @@ textarea {
     inset: 0;
     background: white;
     color: black;
+  }
+}
+
+/* Hide figures (lib/hideFigures.ts): blur numbers in the work area on screen.
+   Screen only, so print and PDF output are unaffected. */
+@media screen {
+  :root[data-figures="hidden"] main .tnum,
+  :root[data-figures="hidden"] main .recharts-cartesian-axis-tick-value,
+  :root[data-figures="hidden"] main .recharts-tooltip-wrapper {
+    filter: blur(7px);
+    user-select: none;
   }
 }
 

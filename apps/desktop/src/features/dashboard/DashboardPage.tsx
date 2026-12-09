@@ -23,9 +23,15 @@ import {
   YAxis,
 } from "recharts";
 import {
+  assessProjectHealth,
   computeDashboardAttention,
   computeDashboardOverview,
+  countProjectHealth,
   minorPerMajor,
+  monthOverMonth,
+  monthlyCashInTrend,
+  netCashPositionTrend,
+  type MonthOverMonth,
 } from "@mep/core";
 import { useWorkspaceFinancials } from "../../repositories/financials";
 import { useClients } from "../../repositories/clients";
@@ -45,9 +51,12 @@ import {
   SectionHeader,
   cx,
 } from "../../components/ui";
-import { KpiCard } from "../../components/KpiCard";
+import { KpiCard, type KpiChange } from "../../components/KpiCard";
+import { todayIso, useFormat } from "../../lib/format";
+import { ProjectHealthBadge } from "../../components/ProjectHealthBadge";
+import { ProjectHealthCard } from "./ProjectHealthCard";
+import { ReceivablesAgingCard, agingSummaryFor } from "./ReceivablesAgingCard";
 import { DashboardQuotations } from "../quotations/DashboardQuotations";
-import { useFormat } from "../../lib/format";
 import { useBaseMoney } from "../../lib/baseCurrency";
 import {
   DASHBOARD_ATTENTION_ROUTES,
@@ -147,6 +156,34 @@ export function DashboardPage() {
   const healthProjects = useMemo(
     () => selectProjectHealth(financials?.projects ?? [], 5),
     [financials],
+  );
+
+  const today = todayIso();
+
+  const aging = useMemo(
+    () => (financials ? agingSummaryFor(financials, today) : null),
+    [financials, today],
+  );
+
+  // Trends only where monthly records exist: cash in and the cash position.
+  // Contract value and receivables have no stored history, so they get none.
+  const trends = useMemo(() => {
+    if (!money) return null;
+    const month = today.slice(0, 7);
+    const cashIn = monthlyCashInTrend(monthly, month);
+    const netCash = netCashPositionTrend(monthly, money.netCash, month);
+    return { cashIn, netCash, cashInChange: monthOverMonth(cashIn), netCashChange: monthOverMonth(netCash) };
+  }, [monthly, money, today]);
+  const healthCounts = useMemo(
+    () =>
+      countProjectHealth(
+        (financials?.projects ?? []).map(({ project, overdueCertificates }) => ({
+          ...project,
+          overdueCertificates,
+        })),
+        today,
+      ),
+    [financials, today],
   );
 
   const attention = useMemo(() => {
@@ -307,6 +344,19 @@ export function DashboardPage() {
     certified: project.certifiedRatioBp / 100,
     collected: project.collectionRatioBp / 100,
   }));
+  /** This month against last month, worded and coloured; rising is good for both trended KPIs. */
+  function kpiChange(change: MonthOverMonth, mode: "percent" | "amount"): KpiChange {
+    const direction = change.delta > 0 ? "up" : change.delta < 0 ? "down" : "flat";
+    if (direction === "flat") return { label: t("dashboard.trend.flat"), direction, good: true };
+    const sign = change.delta > 0 ? "+" : "−";
+    const amount =
+      mode === "percent" && change.changeBp !== null
+        ? `${sign}${fmt.percent(Math.abs(change.changeBp))}`
+        : `${sign}${fmt.money(Math.abs(change.delta), base.code, { compactFraction: true })}`;
+    // Isolate the signed figure (LRI … PDI) so RTL text cannot move its sign.
+    return { label: t("dashboard.trend.vsLastMonth", { change: `⁦${amount}⁩` }), direction, good: change.delta > 0 };
+  }
+
   const compactTick = (value: number) =>
     new Intl.NumberFormat(i18n.language === "ar" ? "ar-EG" : "en-US", {
       notation: "compact",
@@ -337,6 +387,8 @@ export function DashboardPage() {
           })}
           icon={Banknote}
           tone="positive"
+          trend={trends?.cashIn.map((point) => point.value)}
+          change={trends?.cashInChange ? kpiChange(trends.cashInChange, "percent") : undefined}
         />
         <KpiCard
           label={t("dashboard.kpiOutstanding")}
@@ -355,6 +407,8 @@ export function DashboardPage() {
           })}
           icon={WalletCards}
           tone={money.netCash >= 0 ? "positive" : "negative"}
+          trend={trends?.netCash.map((point) => point.value)}
+          change={trends?.netCashChange ? kpiChange(trends.netCashChange, "amount") : undefined}
         />
       </section>
 
@@ -501,6 +555,7 @@ export function DashboardPage() {
       )}
 
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.35fr)_minmax(19rem,0.65fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
         {healthProjects.length > 0 && (
           <Card className="min-w-0 overflow-hidden">
             <div className="p-4 pb-2">
@@ -532,10 +587,22 @@ export function DashboardPage() {
                       {base.format(project.contractValueReporting)}
                     </p>
                   </div>
-                  <Badge
-                    value={project.project.status}
-                    label={t(`status.${project.project.status}`)}
-                  />
+                  {(() => {
+                    // Active work shows its derived health; on-hold work has no
+                    // schedule to be behind, so it keeps its status.
+                    const assessment = assessProjectHealth(
+                      { ...project.project, overdueCertificates: project.overdueCertificates },
+                      today,
+                    );
+                    return assessment ? (
+                      <ProjectHealthBadge assessment={assessment} />
+                    ) : (
+                      <Badge
+                        value={project.project.status}
+                        label={t(`status.${project.project.status}`)}
+                      />
+                    );
+                  })()}
                   <div>
                     <RatioBar
                       ratioBp={project.collectionRatioBp}
@@ -556,6 +623,11 @@ export function DashboardPage() {
           </Card>
         )}
 
+        {aging && <ReceivablesAgingCard summary={aging} />}
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-3">
+        <ProjectHealthCard counts={healthCounts} />
         {(recentActivity.data?.length ?? 0) > 0 && (
           <Card className="min-w-0 p-4">
             <SectionHeader
@@ -576,6 +648,7 @@ export function DashboardPage() {
             </div>
           </Card>
         )}
+        </div>
       </div>
     </div>
   );
