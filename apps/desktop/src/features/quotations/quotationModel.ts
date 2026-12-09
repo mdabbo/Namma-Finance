@@ -42,6 +42,8 @@ export interface QuotationActions {
   editDraft: boolean;
   markSent: boolean;
   newRevision: boolean;
+  /** Win it: turn the sent offer into a contract (the conversion dialog). */
+  markWon: boolean;
   markLostOrCancelled: boolean;
   archive: boolean;
 }
@@ -55,6 +57,8 @@ export function quotationActions(q: Quotation): QuotationActions {
     editDraft: open && latestIsDraft,
     markSent: open && latestIsDraft,
     newRevision: open && latestIsSent,
+    // Expired counts: a client may accept an offer after its date passed.
+    markWon: open && latestIsSent,
     markLostOrCancelled: open,
     archive: q.archivedAt === null,
   };
@@ -142,4 +146,40 @@ export function termsFormErrors(terms: Pick<QuotationTerms, "valueMinor" | "vatB
 /** Value including VAT, in the quotation's own currency. */
 export function totalWithVatMinor(valueMinor: number, vatBp: number): number {
   return addMinor(valueMinor, applyBp(valueMinor, vatBp));
+}
+
+// ─── conversion (Won) ───────────────────────────────────────────────────────
+
+/** The parts of a project the conversion dialog needs. */
+export interface ConversionProjectCandidate {
+  id: number;
+  clientId: number;
+  currency: string;
+  archivedAt: string | null;
+}
+
+/**
+ * Projects the contract may be added to: the quotation's client, not
+ * archived, and in the quotation's currency — a contract takes its project's
+ * currency, so a mismatch would silently reprice the offer. The same checks
+ * as convert_quotation_atomic.
+ */
+export function conversionProjects<P extends ConversionProjectCandidate>(projects: readonly P[], quotation: Quotation): P[] {
+  const currency = quotation.latest?.currency;
+  return projects.filter((p) => p.clientId === quotation.clientId && p.archivedAt === null && p.currency === currency);
+}
+
+export type ConversionTarget = { kind: "new"; projectName: string } | { kind: "existing"; projectId: number | null };
+
+export interface ConversionFormErrors {
+  project?: string;
+  signedDate?: string;
+}
+
+/** Translation keys for what is missing before the conversion can be sent. */
+export function conversionFormErrors(target: ConversionTarget, signedDate: string): ConversionFormErrors {
+  const errors: ConversionFormErrors = {};
+  if (target.kind === "existing" && target.projectId === null) errors.project = "quotations.won.projectRequired";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(signedDate)) errors.signedDate = "quotations.errors.QUOTATION_SIGNED_DATE_INVALID";
+  return errors;
 }

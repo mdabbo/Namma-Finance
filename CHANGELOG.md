@@ -26,6 +26,14 @@ follow Semantic Versioning.
   the reason for each change, and the actions its state allows: edit, mark as
   sent, start the next revision, close as lost or cancelled with a reason, or
   archive. English and Arabic.
+- Winning a quotation: "Mark as won" on a sent (or expired) quotation creates
+  the contract with the offer's value and VAT, in a new project or in an
+  existing project of the same client and currency, and closes the quotation
+  as won. Each client's page lists its quotations, and the dashboard shows the
+  open pipeline, this year's win rate and offers about to expire — also for an
+  office that has not issued its first certificate yet.
+- Quotation figures are now valued in the reporting currency, like every other
+  consolidated figure: a SAR offer on a SAR dashboard shows its face value.
 
 ## [0.9.0] - 2026-11-30
 

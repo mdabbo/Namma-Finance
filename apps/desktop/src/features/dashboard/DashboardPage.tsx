@@ -56,6 +56,7 @@ import { todayIso, useFormat } from "../../lib/format";
 import { ProjectHealthBadge } from "../../components/ProjectHealthBadge";
 import { ProjectHealthCard } from "./ProjectHealthCard";
 import { ReceivablesAgingCard, agingSummaryFor } from "./ReceivablesAgingCard";
+import { DashboardQuotations } from "../quotations/DashboardQuotations";
 import { useBaseMoney } from "../../lib/baseCurrency";
 import {
   DASHBOARD_ATTENTION_ROUTES,
@@ -320,6 +321,10 @@ export function DashboardPage() {
         ) : (
           <OnboardingResumeCard finished={onboarding.finished} demoLoaded={demoLoaded} />
         )}
+        {/* An office often quotes before its first certificate or payment. */}
+        <div className="mt-5">
+          <DashboardQuotations />
+        </div>
       </div>
     );
   }
@@ -432,6 +437,8 @@ export function DashboardPage() {
           </div>
         </section>
       )}
+
+      <DashboardQuotations />
 
       {(cashChart.length > 0 || healthChart.length > 0) && (
         <section

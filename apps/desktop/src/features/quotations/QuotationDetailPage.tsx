@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Archive, ArrowLeft, ArrowRight, Ban, FilePlus2, FileText, Pencil, Send } from "lucide-react";
+import { Archive, ArrowLeft, ArrowRight, Ban, FilePlus2, FileText, Pencil, Send, Trophy } from "lucide-react";
 import { quotationRevisionLabel } from "@mep/core";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import {
@@ -21,7 +21,7 @@ import {
 import { formatRateMicro } from "../expenses/claimRate";
 import { todayIso, useFormat } from "../../lib/format";
 import { useQuotation, useQuotationMutations, useQuotationRevisions, type Quotation, type QuotationRevision, type QuotationTerms } from "../../repositories/quotations";
-import { EditDetailsDialog, MarkSentDialog, OutcomeDialog, TermsDialog } from "./QuotationForms";
+import { EditDetailsDialog, MarkSentDialog, OutcomeDialog, TermsDialog, WonDialog } from "./QuotationForms";
 import { ValidUntil } from "./QuotationsPage";
 import { QUOTATION_STATUS_TONES, quotationActions, quotationErrorMessage, statusOf, totalWithVatMinor } from "./quotationModel";
 
@@ -30,6 +30,7 @@ type Dialog =
   | { kind: "draft" }
   | { kind: "next" }
   | { kind: "sent" }
+  | { kind: "won" }
   | { kind: "outcome"; outcome: "LOST" | "CANCELLED" }
   | { kind: "archive" }
   | null;
@@ -109,6 +110,11 @@ export function QuotationDetailPage() {
                 <Pencil size={15} aria-hidden="true" /> {t("quotations.editDraft", { revision: latestLabel })}
               </Button>
             )}
+            {actions.markWon && (
+              <Button variant="primary" onClick={() => setDialog({ kind: "won" })}>
+                <Trophy size={15} aria-hidden="true" /> {t("quotations.won.action")}
+              </Button>
+            )}
             {actions.newRevision && (
               <Button onClick={() => setDialog({ kind: "next" })}>
                 <FilePlus2 size={15} aria-hidden="true" /> {t("quotations.newRevision", { revision: nextLabel })}
@@ -182,6 +188,22 @@ export function QuotationDetailPage() {
           error={mutations.issue.error ? quotationErrorMessage(t, mutations.issue.error) : undefined}
           onCancel={close(mutations.issue.reset)}
           onSubmit={(issuedOn) => mutations.issue.mutate({ revisionId: latest.id, issuedOn }, { onSuccess: () => setDialog(null) })}
+        />
+      )}
+      {dialog?.kind === "won" && (
+        <WonDialog
+          quotation={quotation}
+          revisionLabel={latestLabel}
+          busy={mutations.convert.isPending}
+          error={mutations.convert.error ? quotationErrorMessage(t, mutations.convert.error) : undefined}
+          onCancel={close(mutations.convert.reset)}
+          onSubmit={(input) =>
+            mutations.convert.mutate(
+              { quotationId: quotation.id, ...input },
+              // The contract now exists with the offer's value and VAT; its
+              // retention, advance and payment terms are set on the project.
+              { onSuccess: (result) => navigate(`/projects/${result.projectId}?tab=contracts`) },
+            )}
         />
       )}
       {dialog?.kind === "outcome" && (

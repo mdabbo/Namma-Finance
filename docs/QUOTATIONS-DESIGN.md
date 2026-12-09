@@ -98,9 +98,13 @@ date) or marked won or lost.
 ## 5. Calculations (`@mep/core`, pure, tested)
 
 - **Pipeline value**: sum of the latest revision's value for Sent quotations,
-  converted to EGP with each revision's `fx_rate_micro`.
+  in the reporting currency through the shared `CurrencyValuation`: an offer
+  already in that currency counts at face value, any other goes through the EGP
+  pivot at its revision's `fx_rate_micro`. (EGP when no valuation is given.)
+  Changed in PR 3 from "always EGP", so the figure agrees with the rest of a
+  SAR or USD dashboard.
 - **Win rate**: by count and by value, `won ÷ (won + lost)` over a date range
-  of `outcome_date`. Cancelled ones are excluded.
+  of `outcome_date`. Cancelled ones are excluded. Values use the same valuation.
 - **Expiring soon**: Sent quotations whose `valid_until` falls in the next 14
   days.
 

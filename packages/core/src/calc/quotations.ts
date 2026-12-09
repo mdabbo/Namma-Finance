@@ -8,6 +8,7 @@
  */
 
 import { addMinor, ratioBp, toEgpPiasters } from "../money/money";
+import { EGP_VALUATION, type CurrencyValuation } from "../money/currencyValuation";
 
 export type QuotationOutcome = "WON" | "LOST" | "CANCELLED";
 
@@ -62,23 +63,39 @@ export function quotationValueEgp(q: QuotationFacts): number {
   return toEgpPiasters(q.latest.valueMinor, q.latest.currency, q.latest.fxRateMicro);
 }
 
+/**
+ * The latest revision's value in `valuation`'s currency: face value when the
+ * quotation is already in that currency, otherwise through the EGP pivot at
+ * the revision's own stored rate (0 with no revision yet).
+ */
+export function quotationValue(q: QuotationFacts, valuation: CurrencyValuation = EGP_VALUATION): number {
+  if (!q.latest) return 0;
+  return valuation.value(q.latest.valueMinor, q.latest.currency, q.latest.fxRateMicro);
+}
+
 export interface QuotationPipeline {
+  /** The currency every value below is expressed in. */
+  currency: string;
   /** Sent and still valid: what the office is waiting to hear about. */
   openCount: number;
-  openValueEgp: number;
+  openValue: number;
   /** Sent, valid, and expiring within QUOTATION_EXPIRING_DAYS. */
   expiringCount: number;
   expiredCount: number;
   draftCount: number;
 }
 
-export function quotationPipeline(quotations: readonly QuotationFacts[], today: string): QuotationPipeline {
-  const result: QuotationPipeline = { openCount: 0, openValueEgp: 0, expiringCount: 0, expiredCount: 0, draftCount: 0 };
+export function quotationPipeline(
+  quotations: readonly QuotationFacts[],
+  today: string,
+  valuation: CurrencyValuation = EGP_VALUATION,
+): QuotationPipeline {
+  const result: QuotationPipeline = { currency: valuation.currency, openCount: 0, openValue: 0, expiringCount: 0, expiredCount: 0, draftCount: 0 };
   for (const q of quotations) {
     const status = quotationStatus(q, today);
     if (status === "SENT") {
       result.openCount += 1;
-      result.openValueEgp = addMinor(result.openValueEgp, quotationValueEgp(q));
+      result.openValue = addMinor(result.openValue, quotationValue(q, valuation));
       if (quotationDaysLeft(q, today)! <= QUOTATION_EXPIRING_DAYS) result.expiringCount += 1;
     } else if (status === "EXPIRED") {
       result.expiredCount += 1;
@@ -90,10 +107,12 @@ export function quotationPipeline(quotations: readonly QuotationFacts[], today: 
 }
 
 export interface QuotationWinRate {
+  /** The currency the values are expressed in. */
+  currency: string;
   wonCount: number;
   lostCount: number;
-  wonValueEgp: number;
-  lostValueEgp: number;
+  wonValue: number;
+  lostValue: number;
   /** won ÷ (won + lost), in basis points; 0 when nothing was decided. */
   byCountBp: number;
   byValueBp: number;
@@ -104,8 +123,13 @@ export interface QuotationWinRate {
  * YYYY-MM-DD, by outcome date; either bound may be null). Cancelled quotations
  * are left out: the client withdrew, nobody won or lost.
  */
-export function quotationWinRate(quotations: readonly QuotationFacts[], from: string | null, to: string | null): QuotationWinRate {
-  let wonCount = 0, lostCount = 0, wonValueEgp = 0, lostValueEgp = 0;
+export function quotationWinRate(
+  quotations: readonly QuotationFacts[],
+  from: string | null,
+  to: string | null,
+  valuation: CurrencyValuation = EGP_VALUATION,
+): QuotationWinRate {
+  let wonCount = 0, lostCount = 0, wonValue = 0, lostValue = 0;
   const lo = from ? dayNumber(from) : -Infinity;
   const hi = to ? dayNumber(to) : Infinity;
   for (const q of quotations) {
@@ -115,19 +139,20 @@ export function quotationWinRate(quotations: readonly QuotationFacts[], from: st
     if (day < lo || day > hi) continue;
     if (q.outcome === "WON") {
       wonCount += 1;
-      wonValueEgp = addMinor(wonValueEgp, quotationValueEgp(q));
+      wonValue = addMinor(wonValue, quotationValue(q, valuation));
     } else {
       lostCount += 1;
-      lostValueEgp = addMinor(lostValueEgp, quotationValueEgp(q));
+      lostValue = addMinor(lostValue, quotationValue(q, valuation));
     }
   }
   return {
+    currency: valuation.currency,
     wonCount,
     lostCount,
-    wonValueEgp,
-    lostValueEgp,
+    wonValue,
+    lostValue,
     byCountBp: ratioBp(wonCount, wonCount + lostCount),
-    byValueBp: ratioBp(wonValueEgp, addMinor(wonValueEgp, lostValueEgp)),
+    byValueBp: ratioBp(wonValue, addMinor(wonValue, lostValue)),
   };
 }
 

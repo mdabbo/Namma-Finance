@@ -9,6 +9,8 @@ import {
   QUOTATION_ERROR_CODES,
   QUOTATION_STATUS_TONES,
   addDays,
+  conversionFormErrors,
+  conversionProjects,
   filterQuotations,
   isQuotationStatus,
   quotationActions,
@@ -49,22 +51,27 @@ const sent = (overrides: Partial<QuotationRevision> = {}) => revision({ issuedAt
 describe("what a quotation offers in each state", () => {
   it("a draft can be edited and sent, but has nothing to revise yet", () => {
     expect(quotationActions(quotation())).toEqual({
-      editDetails: true, editDraft: true, markSent: true, newRevision: false, markLostOrCancelled: true, archive: true,
+      editDetails: true, editDraft: true, markSent: true, newRevision: false, markWon: false, markLostOrCancelled: true, archive: true,
     });
   });
 
   it("a sent quotation is revised, never edited, and cannot be sent twice", () => {
     expect(quotationActions(quotation({ latest: sent() }))).toEqual({
-      editDetails: true, editDraft: false, markSent: false, newRevision: true, markLostOrCancelled: true, archive: true,
+      editDetails: true, editDraft: false, markSent: false, newRevision: true, markWon: true, markLostOrCancelled: true, archive: true,
     });
   });
 
   it("a decided quotation offers nothing but archiving", () => {
     for (const outcome of ["WON", "LOST", "CANCELLED"] as const) {
       expect(quotationActions(quotation({ outcome, outcomeDate: TODAY, latest: sent() }))).toEqual({
-        editDetails: false, editDraft: false, markSent: false, newRevision: false, markLostOrCancelled: false, archive: true,
+        editDetails: false, editDraft: false, markSent: false, newRevision: false, markWon: false, markLostOrCancelled: false, archive: true,
       });
     }
+  });
+
+  it("an expired quotation can still be won: the client may accept late", () => {
+    const expired = quotation({ latest: sent({ validUntil: "2026-11-30" }) });
+    expect(quotationActions(expired).markWon).toBe(true);
   });
 
   it("an archived quotation offers nothing at all", () => {
@@ -151,13 +158,40 @@ describe("the terms form", () => {
   });
 });
 
+describe("winning a quotation", () => {
+  const usdOffer = quotation({ clientId: 7, latest: sent({ currency: "USD", fxRateMicro: 50_000_000 }) });
+  const project = (id: number, clientId: number, currency: string, archivedAt: string | null = null) => ({ id, clientId, currency, archivedAt });
+
+  it("offers only this client's open projects in the offer's currency", () => {
+    const projects = [
+      project(1, 7, "USD"), // eligible
+      project(2, 8, "USD"), // another client
+      project(3, 7, "EGP"), // another currency: the contract would be repriced
+      project(4, 7, "USD", "2026-10-01"), // archived
+      project(5, 7, "USD"), // eligible
+    ];
+    expect(conversionProjects(projects, usdOffer).map((p) => p.id)).toEqual([1, 5]);
+  });
+
+  it("offers nothing when the client has no matching project", () => {
+    expect(conversionProjects([project(3, 7, "EGP")], usdOffer)).toEqual([]);
+  });
+
+  it("asks for a project only when adding to an existing one, and always for a date", () => {
+    expect(conversionFormErrors({ kind: "new", projectName: "" }, TODAY)).toEqual({});
+    expect(conversionFormErrors({ kind: "existing", projectId: 5 }, TODAY)).toEqual({});
+    expect(conversionFormErrors({ kind: "existing", projectId: null }, TODAY)).toEqual({ project: "quotations.won.projectRequired" });
+    expect(conversionFormErrors({ kind: "new", projectName: "x" }, "")).toEqual({ signedDate: "quotations.errors.QUOTATION_SIGNED_DATE_INVALID" });
+  });
+});
+
 describe("every string the quotation screens use", () => {
   const dir = join(__dirname, "../src/features/quotations");
   const sources = readdirSync(dir).map((file) => readFileSync(join(dir, file), "utf8"));
   const nav = readFileSync(join(__dirname, "../src/app/navigation.ts"), "utf8");
   const keys = new Set<string>();
   for (const text of [...sources, nav]) {
-    for (const match of text.matchAll(/["'`](quotations\.[A-Za-z.]+[A-Za-z])["'`]/g)) keys.add(match[1]!);
+    for (const match of text.matchAll(/["'`]((?:dashboard\.)?quotations\.[A-Za-z.]+[A-Za-z])["'`]/g)) keys.add(match[1]!);
   }
 
   function lookup(dictionary: unknown, key: string): unknown {
@@ -165,7 +199,9 @@ describe("every string the quotation screens use", () => {
   }
 
   it("finds the keys it checks", () => {
-    expect(keys.size).toBeGreaterThan(50);
+    expect(keys.size).toBeGreaterThan(70);
+    expect(keys.has("quotations.won.submit")).toBe(true);
+    expect(keys.has("dashboard.quotations.title")).toBe(true);
   });
 
   it("exists in English and Arabic", () => {
