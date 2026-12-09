@@ -70,6 +70,7 @@ interface DataTableProps<T> {
   emptyMessage?: string;
   initialSort?: { key: string; dir: "asc" | "desc" };
   pageSize?: number;
+  /** Fixes this table's row height. Left out, the table follows the user's density setting. */
   density?: "comfortable" | "compact";
   loading?: boolean;
   /** File name (without extension) enabling CSV export of the filtered rows. */
@@ -130,7 +131,7 @@ export function DataTable<T>({
   emptyMessage,
   initialSort,
   pageSize = 25,
-  density = "comfortable",
+  density,
   loading = false,
   exportName,
   viewKey,
@@ -523,6 +524,7 @@ export function DataTable<T>({
                 {shownColumns.map((column) => (
                   <TableCell
                     key={column.key}
+                    data-density-auto={density === undefined ? "" : undefined}
                     className={cx(
                       cellPadding,
                       column.align === "end" ? "text-end tnum" : "text-start",

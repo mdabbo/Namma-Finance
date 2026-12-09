@@ -35,6 +35,7 @@ import {
 import { BrandMark } from "../components/BrandMark";
 import { BackupStatus, SyncStatusPill } from "../components/StatusIndicators";
 import { useHideFigures } from "../lib/hideFigures";
+import { toggledTheme, useResolvedTheme } from "../lib/displayPrefs";
 
 const NAV_ICONS: Record<NavigationSectionId, LucideIcon> = {
   overview: LayoutDashboard,
@@ -71,7 +72,7 @@ export function Layout() {
   const activeSecondary = activeSecondaryItemId(location.pathname, secondary);
   const breadcrumbs = breadcrumbsForPath(location.pathname);
   const BreadcrumbSeparator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
-  const theme = settings?.theme ?? "light";
+  const theme = useResolvedTheme();
   const language = settings?.language ?? "ar";
 
   return (
@@ -182,7 +183,7 @@ export function Layout() {
             <Button
               variant="ghost"
               title={t("settings.theme")}
-              onClick={() => updateSetting.mutate({ key: "theme", value: theme === "light" ? "dark" : "light" })}
+              onClick={() => updateSetting.mutate({ key: "theme", value: toggledTheme(theme) })}
             >
               {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
             </Button>
