@@ -5,6 +5,8 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Landmark,
   Moon,
@@ -31,6 +33,8 @@ import {
   type NavigationSectionId,
 } from "./navigation";
 import { BrandMark } from "../components/BrandMark";
+import { BackupStatus, SyncStatusPill } from "../components/StatusIndicators";
+import { useHideFigures } from "../lib/hideFigures";
 
 const NAV_ICONS: Record<NavigationSectionId, LucideIcon> = {
   overview: LayoutDashboard,
@@ -50,6 +54,7 @@ export function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   useAutoSync();
+  const [figuresHidden, toggleFigures] = useHideFigures();
 
   // role gate: engineers only reach projects & settings
   const redirectTarget = roleRedirectTarget(role, location.pathname, rolePending);
@@ -132,6 +137,9 @@ export function Layout() {
             </ol>
           </nav>
           <div className="flex items-center gap-1.5">
+            {/* The sidebar holds the six sections only (navigation.spec); status lives here. */}
+            {role !== "ENGINEER" && !rolePending && <BackupStatus />}
+            <SyncStatusPill />
             <button
               onClick={openSearch}
               title={t("common.searchPlaceholder")}
@@ -161,6 +169,15 @@ export function Layout() {
               onClick={() => updateSetting.mutate({ key: "language", value: language === "ar" ? "en" : "ar" })}
             >
               {language === "ar" ? "EN" : "ع"}
+            </Button>
+            <Button
+              variant="ghost"
+              title={figuresHidden ? t("statusBar.showFigures") : t("statusBar.hideFigures")}
+              aria-label={figuresHidden ? t("statusBar.showFigures") : t("statusBar.hideFigures")}
+              aria-pressed={figuresHidden}
+              onClick={toggleFigures}
+            >
+              {figuresHidden ? <EyeOff size={17} /> : <Eye size={17} />}
             </Button>
             <Button
               variant="ghost"

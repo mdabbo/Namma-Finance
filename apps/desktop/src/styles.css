@@ -170,6 +170,17 @@ textarea {
   }
 }
 
+/* Hide figures (lib/hideFigures.ts): blur numbers in the work area on screen.
+   Screen only, so print and PDF output are unaffected. */
+@media screen {
+  :root[data-figures="hidden"] main .tnum,
+  :root[data-figures="hidden"] main .recharts-cartesian-axis-tick-value,
+  :root[data-figures="hidden"] main .recharts-tooltip-wrapper {
+    filter: blur(7px);
+    user-select: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
