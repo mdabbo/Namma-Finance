@@ -16,4 +16,6 @@ export * from "./aging";
 export * from "./collectionStatus";
 export * from "./costs";
 export * from "./dashboard";
+export * from "./projectHealth";
 export * from "./quotations";
+export * from "./trend";

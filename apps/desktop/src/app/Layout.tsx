@@ -5,6 +5,8 @@ import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   LayoutDashboard,
   Landmark,
   Moon,
@@ -31,6 +33,9 @@ import {
   type NavigationSectionId,
 } from "./navigation";
 import { BrandMark } from "../components/BrandMark";
+import { BackupStatus, SyncStatusPill } from "../components/StatusIndicators";
+import { useHideFigures } from "../lib/hideFigures";
+import { toggledTheme, useResolvedTheme } from "../lib/displayPrefs";
 
 const NAV_ICONS: Record<NavigationSectionId, LucideIcon> = {
   overview: LayoutDashboard,
@@ -50,6 +55,7 @@ export function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   useAutoSync();
+  const [figuresHidden, toggleFigures] = useHideFigures();
 
   // role gate: engineers only reach projects & settings
   const redirectTarget = roleRedirectTarget(role, location.pathname, rolePending);
@@ -66,7 +72,7 @@ export function Layout() {
   const activeSecondary = activeSecondaryItemId(location.pathname, secondary);
   const breadcrumbs = breadcrumbsForPath(location.pathname);
   const BreadcrumbSeparator = i18n.dir() === "rtl" ? ChevronLeft : ChevronRight;
-  const theme = settings?.theme ?? "light";
+  const theme = useResolvedTheme();
   const language = settings?.language ?? "ar";
 
   return (
@@ -132,6 +138,9 @@ export function Layout() {
             </ol>
           </nav>
           <div className="flex items-center gap-1.5">
+            {/* The sidebar holds the six sections only (navigation.spec); status lives here. */}
+            {role !== "ENGINEER" && !rolePending && <BackupStatus />}
+            <SyncStatusPill />
             <button
               onClick={openSearch}
               title={t("common.searchPlaceholder")}
@@ -164,8 +173,17 @@ export function Layout() {
             </Button>
             <Button
               variant="ghost"
+              title={figuresHidden ? t("statusBar.showFigures") : t("statusBar.hideFigures")}
+              aria-label={figuresHidden ? t("statusBar.showFigures") : t("statusBar.hideFigures")}
+              aria-pressed={figuresHidden}
+              onClick={toggleFigures}
+            >
+              {figuresHidden ? <EyeOff size={17} /> : <Eye size={17} />}
+            </Button>
+            <Button
+              variant="ghost"
               title={t("settings.theme")}
-              onClick={() => updateSetting.mutate({ key: "theme", value: theme === "light" ? "dark" : "light" })}
+              onClick={() => updateSetting.mutate({ key: "theme", value: toggledTheme(theme) })}
             >
               {theme === "light" ? <Moon size={17} /> : <Sun size={17} />}
             </Button>

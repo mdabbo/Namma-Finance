@@ -1,10 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { execute, select } from "./db";
 import { switchLanguage } from "./i18n";
+import {
+  applyFontScale,
+  applyTableDensity,
+  applyThemePreference,
+  parseFontScale,
+  parseTableDensity,
+  parseThemePreference,
+  type FontScale,
+  type TableDensity,
+  type ThemePreference,
+} from "./displayPrefs";
 
 export interface AppSettings {
   language: "ar" | "en";
-  theme: "light" | "dark";
+  /** "system" follows the Windows light/dark setting. */
+  theme: ThemePreference;
+  /** Interface text size; scales the whole layout, not only the text. */
+  fontScale: FontScale;
+  /** Row height of data tables that do not fix their own density. */
+  tableDensity: TableDensity;
   /** Office identity shown on printed documents and in onboarding. */
   companyName: string;
   companyAddress: string;
@@ -43,6 +59,8 @@ export interface AppSettings {
 const DEFAULTS: AppSettings = {
   language: "ar",
   theme: "light",
+  fontScale: "normal",
+  tableDensity: "comfortable",
   companyName: "",
   companyAddress: "",
   companyPhone: "",
@@ -72,6 +90,8 @@ const DEFAULTS: AppSettings = {
 const KEY_MAP: Record<keyof AppSettings, string> = {
   language: "language",
   theme: "theme",
+  fontScale: "font_scale",
+  tableDensity: "table_density",
   companyName: "company_name",
   companyAddress: "company_address",
   companyPhone: "company_phone",
@@ -103,7 +123,9 @@ export async function loadSettings(): Promise<AppSettings> {
   const map = new Map(rows.map((r) => [r.key, r.value]));
   return {
     language: (map.get("language") as AppSettings["language"]) || DEFAULTS.language,
-    theme: (map.get("theme") as AppSettings["theme"]) || DEFAULTS.theme,
+    theme: parseThemePreference(map.get("theme")),
+    fontScale: parseFontScale(map.get("font_scale")),
+    tableDensity: parseTableDensity(map.get("table_density")),
     companyName: map.get("company_name") ?? "",
     companyAddress: map.get("company_address") ?? "",
     companyPhone: map.get("company_phone") ?? "",
@@ -138,8 +160,8 @@ export async function saveSetting<K extends keyof AppSettings>(key: K, value: Ap
   );
 }
 
-export function applyTheme(theme: "light" | "dark"): void {
-  document.documentElement.classList.toggle("dark", theme === "dark");
+export function applyTheme(theme: ThemePreference): void {
+  applyThemePreference(theme);
 }
 
 export function useSettings() {
@@ -155,6 +177,8 @@ export function useUpdateSetting() {
       await saveSetting(input.key, input.value);
       if (input.key === "language") await switchLanguage(input.value);
       if (input.key === "theme") applyTheme(input.value);
+      if (input.key === "fontScale") applyFontScale(input.value);
+      if (input.key === "tableDensity") applyTableDensity(input.value);
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["settings"] }),
   });

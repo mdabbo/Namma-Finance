@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CloudUpload, DatabaseBackup, FlaskConical, Coins, Info, Lock, Plus, RefreshCw, Trash2, UsersRound, Wrench } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useSettings, useUpdateSetting } from "../../lib/settings";
+import { parseFontScale, parseTableDensity, parseThemePreference } from "../../lib/displayPrefs";
 import { useRole, type Role } from "../../lib/roles";
 import { getSyncClient } from "../../lib/sync/client";
 import { disableLock, isLockEnabled, lockErrorMessageKey, setLockPassword } from "../../lib/lock";
@@ -161,10 +162,29 @@ export function SettingsPage() {
             <Field label={t("settings.theme")}>
               <Select
                 value={settings?.theme ?? "light"}
-                onChange={(e) => updateSetting.mutate({ key: "theme", value: e.target.value as "light" | "dark" })}
+                onChange={(e) => updateSetting.mutate({ key: "theme", value: parseThemePreference(e.target.value) })}
               >
                 <option value="light">{t("settings.light")}</option>
                 <option value="dark">{t("settings.dark")}</option>
+                <option value="system">{t("settings.systemTheme")}</option>
+              </Select>
+            </Field>
+            <Field label={t("settings.fontScale")}>
+              <Select
+                value={settings?.fontScale ?? "normal"}
+                onChange={(e) => updateSetting.mutate({ key: "fontScale", value: parseFontScale(e.target.value) })}
+              >
+                <option value="normal">{t("settings.fontNormal")}</option>
+                <option value="large">{t("settings.fontLarge")}</option>
+              </Select>
+            </Field>
+            <Field label={t("settings.tableDensity")}>
+              <Select
+                value={settings?.tableDensity ?? "comfortable"}
+                onChange={(e) => updateSetting.mutate({ key: "tableDensity", value: parseTableDensity(e.target.value) })}
+              >
+                <option value="comfortable">{t("settings.densityComfortable")}</option>
+                <option value="compact">{t("settings.densityCompact")}</option>
               </Select>
             </Field>
           </div>
