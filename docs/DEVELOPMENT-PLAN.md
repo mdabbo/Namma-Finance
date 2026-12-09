@@ -526,8 +526,9 @@ and pipeline value.
 took the defaults). PR 1 built on `feat/quotations`: migration 0011 (schema 33),
 `create_quotation_atomic` and `convert_quotation_atomic`, the repository, the
 calculations in `@mep/core`, sync and `docs/supabase-0026-quotations.sql`.
-Still to do: PR 2 (Quotations list and quotation page) and PR 3 (Won dialog,
-client tab, dashboard KPIs, English and Arabic).
+PR 2 built on `feat/quotations-ui`: Finance → Quotations list and the quotation
+page, English and Arabic. Still to do: PR 3 (Won dialog, client tab, dashboard
+KPIs).
 
 ### D4. Budget versus actual
 
