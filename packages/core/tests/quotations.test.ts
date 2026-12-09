@@ -5,10 +5,12 @@ import {
   quotationPipeline,
   quotationRevisionLabel,
   quotationStatus,
+  quotationValue,
   quotationValueEgp,
   quotationWinRate,
   type QuotationFacts,
 } from "../src/calc/quotations";
+import { reportingValuation } from "../src/money/currencyValuation";
 
 const TODAY = "2026-12-08";
 
@@ -72,8 +74,22 @@ describe("quotation pipeline", () => {
       q({ outcome: "WON", outcomeDate: TODAY }),
       q({ outcome: "LOST", outcomeDate: TODAY }),
     ], TODAY);
-    expect(pipeline).toEqual({ openCount: 2, openValueEgp: 150_000_00, expiringCount: 0, expiredCount: 1, draftCount: 1 });
+    expect(pipeline).toEqual({ currency: "EGP", openCount: 2, openValue: 150_000_00, expiringCount: 0, expiredCount: 1, draftCount: 1 });
     expect(quotationValueEgp(usd)).toBe(50_000_00);
+  });
+
+  it("values each quotation in the reporting currency, keeping face value when it already is", () => {
+    // SAR reported at 13 EGP today; the quotation was priced at 12.85.
+    const sar = reportingValuation("SAR", 13_000_000);
+    const inSar = q({ latest: { valueMinor: 325_000_00, currency: "SAR", fxRateMicro: 12_850_000 } });
+    const inEgp = q({ latest: { valueMinor: 130_000_00, currency: "EGP", fxRateMicro: 1_000_000 } });
+    expect(quotationValue(inSar, sar)).toBe(325_000_00); // no round trip through two rates
+    expect(quotationValue(inEgp, sar)).toBe(10_000_00); // EGP 130,000 at 13
+    expect(quotationPipeline([inSar, inEgp], TODAY, sar)).toMatchObject({ currency: "SAR", openCount: 2, openValue: 335_000_00 });
+    const won = q({ outcome: "WON", outcomeDate: TODAY, latest: { valueMinor: 325_000_00, currency: "SAR", fxRateMicro: 12_850_000 } });
+    expect(quotationWinRate([won], null, null, sar)).toMatchObject({ currency: "SAR", wonValue: 325_000_00 });
+    // The EGP default is unchanged.
+    expect(quotationValue(inSar)).toBe(quotationValueEgp(inSar));
   });
 
   it("flags as expiring exactly those within the window", () => {
@@ -95,7 +111,7 @@ describe("quotation win rate", () => {
 
   it("is won over won-plus-lost, by count and by value; cancelled is left out", () => {
     expect(quotationWinRate(decided, null, null)).toEqual({
-      wonCount: 1, lostCount: 2, wonValueEgp: 300_00, lostValueEgp: 200_00,
+      currency: "EGP", wonCount: 1, lostCount: 2, wonValue: 300_00, lostValue: 200_00,
       byCountBp: 3333, byValueBp: 6000,
     });
   });

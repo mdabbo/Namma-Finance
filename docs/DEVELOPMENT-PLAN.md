@@ -527,8 +527,9 @@ took the defaults). PR 1 built on `feat/quotations`: migration 0011 (schema 33),
 `create_quotation_atomic` and `convert_quotation_atomic`, the repository, the
 calculations in `@mep/core`, sync and `docs/supabase-0026-quotations.sql`.
 PR 2 built on `feat/quotations-ui`: Finance → Quotations list and the quotation
-page, English and Arabic. Still to do: PR 3 (Won dialog, client tab, dashboard
-KPIs).
+page, English and Arabic. PR 3 built on `feat/quotations-won`: the Won
+(conversion) dialog, the client page's Quotations section and the dashboard
+cards. D3 is complete once the three PRs merge.
 
 ### D4. Budget versus actual
 

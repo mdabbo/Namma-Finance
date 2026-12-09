@@ -7,9 +7,7 @@ import {
   QUOTATION_STATUSES,
   currencyInfo,
   quotationDaysLeft,
-  quotationPipeline,
   quotationRevisionLabel,
-  quotationWinRate,
   type QuotationStatus,
 } from "@mep/core";
 import { DataTable, type Column } from "../../components/DataTable";
@@ -19,6 +17,7 @@ import type { SavedViewFilters } from "../../lib/savedViews";
 import { minorToInput, todayIso, useFormat } from "../../lib/format";
 import { quotationFacts, useQuotationMutations, useQuotations, type Quotation } from "../../repositories/quotations";
 import { CreateQuotationDialog } from "./QuotationForms";
+import { useQuotationFigures } from "./useQuotationFigures";
 import { QUOTATION_STATUS_TONES, filterQuotations, isQuotationStatus, quotationErrorMessage, statusOf } from "./quotationModel";
 
 /**
@@ -38,11 +37,8 @@ export function QuotationsPage() {
   const { data: quotations = [], isLoading } = useQuotations({ includeArchived });
   const mutations = useQuotationMutations();
 
-  // KPIs describe the live pipeline, so archived rows never count.
-  const live = useMemo(() => quotations.filter((q) => !q.archivedAt), [quotations]);
-  const pipeline = useMemo(() => quotationPipeline(live.map(quotationFacts), today), [live, today]);
-  const year = today.slice(0, 4);
-  const winRate = useMemo(() => quotationWinRate(live.map(quotationFacts), `${year}-01-01`, `${year}-12-31`), [live, year]);
+  // KPIs describe the live pipeline in the reporting currency; archived rows never count.
+  const figures = useQuotationFigures(quotations);
   const rows = useMemo(() => filterQuotations(quotations, statusFilter, today), [quotations, statusFilter, today]);
 
   const viewFilters: SavedViewFilters = { status: statusFilter, archived: includeArchived ? "1" : "" };
@@ -117,27 +113,27 @@ export function QuotationsPage() {
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <KpiCard
           label={t("quotations.kpi.pipeline")}
-          value={fmt.moneyCompact(pipeline.openValueEgp)}
+          value={figures ? fmt.money(figures.pipeline.openValue, figures.pipeline.currency, { compactFraction: true }) : "—"}
           icon={Send}
-          hint={t("quotations.kpi.pipelineHint", { count: pipeline.openCount })}
+          hint={t("quotations.kpi.pipelineHint", { count: figures?.pipeline.openCount ?? 0 })}
         />
         <KpiCard
-          label={t("quotations.kpi.winRate", { year })}
-          value={winRate.wonCount + winRate.lostCount === 0 ? "—" : fmt.percent(winRate.byCountBp)}
+          label={t("quotations.kpi.winRate", { year: today.slice(0, 4) })}
+          value={!figures || figures.winRate.wonCount + figures.winRate.lostCount === 0 ? "—" : fmt.percent(figures.winRate.byCountBp)}
           icon={Trophy}
           tone="positive"
-          hint={t("quotations.kpi.winRateHint", { won: winRate.wonCount, lost: winRate.lostCount })}
+          hint={t("quotations.kpi.winRateHint", { won: figures?.winRate.wonCount ?? 0, lost: figures?.winRate.lostCount ?? 0 })}
         />
         <KpiCard
           label={t("quotations.kpi.expiring")}
-          value={String(pipeline.expiringCount)}
+          value={figures ? String(figures.pipeline.expiringCount) : "—"}
           icon={CalendarClock}
-          tone={pipeline.expiringCount > 0 ? "warning" : "default"}
-          hint={t("quotations.kpi.expiringHint", { expired: pipeline.expiredCount })}
+          tone={(figures?.pipeline.expiringCount ?? 0) > 0 ? "warning" : "default"}
+          hint={t("quotations.kpi.expiringHint", { expired: figures?.pipeline.expiredCount ?? 0 })}
         />
         <KpiCard
           label={t("quotations.kpi.drafts")}
-          value={String(pipeline.draftCount)}
+          value={figures ? String(figures.pipeline.draftCount) : "—"}
           icon={FilePen}
           hint={t("quotations.kpi.draftsHint")}
         />

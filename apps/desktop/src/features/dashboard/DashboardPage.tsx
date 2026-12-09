@@ -46,6 +46,7 @@ import {
   cx,
 } from "../../components/ui";
 import { KpiCard } from "../../components/KpiCard";
+import { DashboardQuotations } from "../quotations/DashboardQuotations";
 import { useFormat } from "../../lib/format";
 import { useBaseMoney } from "../../lib/baseCurrency";
 import {
@@ -283,6 +284,10 @@ export function DashboardPage() {
         ) : (
           <OnboardingResumeCard finished={onboarding.finished} demoLoaded={demoLoaded} />
         )}
+        {/* An office often quotes before its first certificate or payment. */}
+        <div className="mt-5">
+          <DashboardQuotations />
+        </div>
       </div>
     );
   }
@@ -378,6 +383,8 @@ export function DashboardPage() {
           </div>
         </section>
       )}
+
+      <DashboardQuotations />
 
       {(cashChart.length > 0 || healthChart.length > 0) && (
         <section

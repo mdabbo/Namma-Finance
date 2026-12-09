@@ -6,8 +6,18 @@ import { MoneyInput } from "../../components/MoneyInput";
 import { bpToInput, parseToBp, todayIso, useFormat } from "../../lib/format";
 import { useClients } from "../../repositories/clients";
 import { useCurrencyRates } from "../../repositories/currencies";
+import { useProjectsByClient } from "../../repositories/projects";
 import type { Quotation, QuotationHeader, QuotationTerms } from "../../repositories/quotations";
-import { addDays, DEFAULT_VALIDITY_DAYS, termsFormErrors, totalWithVatMinor, type TermsFormErrors } from "./quotationModel";
+import {
+  addDays,
+  conversionFormErrors,
+  conversionProjects,
+  DEFAULT_VALIDITY_DAYS,
+  termsFormErrors,
+  totalWithVatMinor,
+  type ConversionTarget,
+  type TermsFormErrors,
+} from "./quotationModel";
 
 /**
  * The quotation dialogs. Each one only collects input: the page runs the
@@ -425,6 +435,125 @@ export function OutcomeDialog({
         onSubmit={() => {
           setSubmitted(true);
           if (reason.trim()) onSubmit(outcome, date, reason.trim());
+        }}
+      />
+    </Modal>
+  );
+}
+
+export function WonDialog({
+  quotation,
+  revisionLabel,
+  busy,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  quotation: Quotation;
+  revisionLabel: string;
+  busy: boolean;
+  error?: string | undefined;
+  onCancel: () => void;
+  onSubmit: (input: { projectId: number | null; projectName: string | null; signedDate: string }) => void;
+}) {
+  const { t } = useTranslation();
+  const fmt = useFormat();
+  const latest = quotation.latest!;
+  const { data: clientProjects = [] } = useProjectsByClient(quotation.clientId);
+  const eligible = conversionProjects(clientProjects, quotation);
+  const [kind, setKind] = useState<"new" | "existing">("new");
+  const [projectName, setProjectName] = useState(quotation.title);
+  const [projectId, setProjectId] = useState<number | null>(null);
+  const [signedDate, setSignedDate] = useState(todayIso());
+  const [submitted, setSubmitted] = useState(false);
+  const target: ConversionTarget = kind === "new" ? { kind, projectName } : { kind, projectId };
+  const errors = conversionFormErrors(target, signedDate);
+  const total = totalWithVatMinor(latest.valueMinor, latest.vatBp);
+
+  return (
+    <Modal title={t("quotations.won.title", { number: quotation.number })} onClose={onCancel}>
+      <p className="mb-4 text-sm">
+        {t("quotations.won.message", { revision: revisionLabel, client: quotation.clientName })}
+      </p>
+      <dl className="mb-4 grid grid-cols-3 gap-3 rounded-lg border border-border-subtle p-3 text-sm">
+        <div>
+          <dt className="text-xs text-muted">{t("quotations.fields.value")}</dt>
+          <dd className="font-medium tnum">{fmt.money(latest.valueMinor, latest.currency)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">{t("quotations.fields.vat")}</dt>
+          <dd className="font-medium tnum">{fmt.percent(latest.vatBp)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">{t("quotations.fields.totalWithVat")}</dt>
+          <dd className="font-medium tnum">{fmt.money(total, latest.currency)}</dd>
+        </div>
+      </dl>
+
+      <fieldset className="mb-3 space-y-2" aria-label={t("quotations.won.where")}>
+        <legend className="mb-1 text-sm font-medium">{t("quotations.won.where")}</legend>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" name="won-target" checked={kind === "new"} onChange={() => setKind("new")} />
+          {t("quotations.won.newProject")}
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name="won-target"
+            checked={kind === "existing"}
+            disabled={eligible.length === 0}
+            onChange={() => setKind("existing")}
+          />
+          {t("quotations.won.existingProject")}
+        </label>
+        {eligible.length === 0 && (
+          <p className="text-xs text-muted">{t("quotations.won.noEligible", { currency: latest.currency })}</p>
+        )}
+      </fieldset>
+
+      <div className="grid grid-cols-2 gap-3">
+        {kind === "new" ? (
+          <Field label={t("quotations.won.projectName")} className="col-span-2" hint={t("quotations.won.projectNameHint")}>
+            <Input value={projectName} onChange={(e) => setProjectName(e.target.value)} />
+          </Field>
+        ) : (
+          <Field
+            label={t("quotations.won.project")}
+            className="col-span-2"
+            error={submitted && errors.project ? t(errors.project) : undefined}
+          >
+            <Select
+              value={projectId ?? ""}
+              onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">{t("quotations.won.chooseProject")}</option>
+              {eligible.map((p) => (
+                <option key={p.id} value={p.id}>{`${p.code} · ${p.name}`}</option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field
+          label={t("quotations.won.signedDate")}
+          error={submitted && errors.signedDate ? t(errors.signedDate) : undefined}
+        >
+          <DateInput value={signedDate} onChange={(e) => setSignedDate(e.target.value)} />
+        </Field>
+      </div>
+      <p className="mt-3 text-xs text-muted">{t("quotations.won.hint")}</p>
+      {error && <Alert tone="danger" className="mt-3">{error}</Alert>}
+      <Footer
+        busy={busy}
+        onCancel={onCancel}
+        submitLabel={t("quotations.won.submit")}
+        onSubmit={() => {
+          setSubmitted(true);
+          if (Object.keys(errors).length > 0) return;
+          onSubmit(
+            kind === "new"
+              ? { projectId: null, projectName: projectName.trim() || null, signedDate }
+              : { projectId, projectName: null, signedDate },
+          );
         }}
       />
     </Modal>
