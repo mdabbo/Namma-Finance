@@ -57,6 +57,8 @@ const router = createHashRouter([
       { path: "projects/:id", lazy: page(() => import("./features/projects/ProjectDetailPage"), "ProjectDetailPage") },
 
       { path: "finance", lazy: page(() => import("./features/finance/FinanceOverviewPage"), "FinanceOverviewPage") },
+      { path: "finance/quotations", lazy: page(() => import("./features/quotations/QuotationsPage"), "QuotationsPage") },
+      { path: "finance/quotations/:id", lazy: page(() => import("./features/quotations/QuotationDetailPage"), "QuotationDetailPage") },
       { path: "finance/certificates", lazy: page(() => import("./features/certificates/CertificatesPage"), "CertificatesPage") },
       { path: "finance/payments", lazy: page(() => import("./features/payments/PaymentsPage"), "PaymentsPage") },
       { path: "finance/expenses", lazy: page(() => import("./features/expenses/ExpensesPage"), "ExpensesPage") },

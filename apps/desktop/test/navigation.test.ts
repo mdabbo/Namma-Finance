@@ -70,6 +70,7 @@ describe("Milestone 1 navigation", () => {
   it("gives finance a full secondary workspace with an exact overview entry", () => {
     expect(SECONDARY_NAVIGATION.finance.map((item) => item.id)).toEqual([
       "overview",
+      "quotations",
       "certificates",
       "payments",
       "expenses",
@@ -82,6 +83,16 @@ describe("Milestone 1 navigation", () => {
     expect(breadcrumbsForPath("/finance/claims")).toEqual([
       { labelKey: "nav.finance", to: "/finance" },
       { labelKey: "claims.title" },
+    ]);
+    expect(activeSecondaryItemId("/finance/quotations/12", SECONDARY_NAVIGATION.finance)).toBe("quotations");
+    expect(breadcrumbsForPath("/finance/quotations")).toEqual([
+      { labelKey: "nav.finance", to: "/finance" },
+      { labelKey: "quotations.title" },
+    ]);
+    expect(breadcrumbsForPath("/finance/quotations/12")).toEqual([
+      { labelKey: "nav.finance", to: "/finance" },
+      { labelKey: "quotations.title", to: "/finance/quotations" },
+      { labelKey: "quotations.single" },
     ]);
     expect(activeSecondaryItemId("/finance/receivables", SECONDARY_NAVIGATION.finance)).toBe("receivables");
     expect(activeSecondaryItemId("/finance/certificates", SECONDARY_NAVIGATION.finance)).toBe("certificates");

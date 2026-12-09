@@ -19,6 +19,13 @@ follow Semantic Versioning.
   Marking a quotation as won creates the project (or uses an existing one of the
   same client) and the contract from the last sent revision, in one step.
   Quotations sync between computers like contracts. Database schema 33.
+- Quotations screens, under Finance → Quotations: the list with its status
+  (draft, sent, expired, won, lost, cancelled), filters, CSV export and cards for
+  the open pipeline, this year's win rate, offers expiring in 14 days and
+  drafts; and a page per quotation with its current offer, every revision with
+  the reason for each change, and the actions its state allows: edit, mark as
+  sent, start the next revision, close as lost or cancelled with a reason, or
+  archive. English and Arabic.
 
 ## [0.9.0] - 2026-11-30
 
