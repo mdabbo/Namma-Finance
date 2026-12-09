@@ -6,6 +6,20 @@ follow Semantic Versioning.
 
 ## [Unreleased]
 
+**Before the first sync from this build, apply
+`docs/supabase-0026-quotations.sql`** to the cloud project (see
+`docs/PHASE3-SETUP.md`). Without it sync stops with an error.
+
+### Added
+
+- Quotations, the data side (the screens follow). A quotation is numbered
+  QUO-2026-0001 and holds revisions R00, R01 ..., each with one total, VAT,
+  currency, validity date and a scope summary. A revision that was sent cannot
+  be changed, and a new one needs a reason. Lost and cancelled need a reason.
+  Marking a quotation as won creates the project (or uses an existing one of the
+  same client) and the contract from the last sent revision, in one step.
+  Quotations sync between computers like contracts. Database schema 33.
+
 ## [0.9.0] - 2026-11-30
 
 **Before the first sync from this build, check that the cloud project has

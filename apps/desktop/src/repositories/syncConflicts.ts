@@ -57,7 +57,9 @@ export async function resolveSyncConflict(id: number, resolution: SyncConflictRe
               ? { type: "CERTIFICATE", prefixKey: "certificate_number_prefix", column: "number", dateColumn: "date" }
               : conflict.table_name === "payments"
                 ? { type: "PAYMENT", prefixKey: "payment_number_prefix", column: "number", dateColumn: "date" }
-                : { type: "EXPENSE", prefixKey: "expense_number_prefix", column: "number", dateColumn: "date" };
+                : conflict.table_name === "quotations"
+                  ? { type: "QUOTATION", prefixKey: "quotation_number_prefix", column: "number", dateColumn: "created_at" }
+                  : { type: "EXPENSE", prefixKey: "expense_number_prefix", column: "number", dateColumn: "date" };
         const localRecord = await selectOne<{ business_date: string }>(`SELECT ${config.dateColumn} AS business_date FROM ${conflict.table_name} WHERE sync_uuid=$1`, [localSnapshot._localSyncUuid]);
         if (!localRecord) throw new Error("SYNC_DUPLICATE_SOURCE_NOT_FOUND");
         const prefixRow = await selectOne<{ value: string }>("SELECT value FROM settings WHERE key=$1", [config.prefixKey]);
