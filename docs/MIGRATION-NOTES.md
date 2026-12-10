@@ -1,9 +1,9 @@
 # Migration notes
 
-The current schema identity is **32**, built by ten forward-only migration
+The current schema identity is **33**, built by eleven forward-only migration
 files. `PRAGMA user_version`, `app_metadata.schema_version`,
-`CURRENT_SCHEMA_VERSION` in `src-tauri/src/lib.rs` (32) and
-`CURRENT_MIGRATION_VERSION` (10, the highest migration file) must always agree;
+`CURRENT_SCHEMA_VERSION` in `src-tauri/src/lib.rs` (33) and
+`CURRENT_MIGRATION_VERSION` (11, the highest migration file) must always agree;
 `test/migrations.test.ts` and `test/release.test.ts` assert it.
 
 | # | File | Schema after | Purpose |
@@ -18,6 +18,7 @@ files. `PRAGMA user_version`, `app_metadata.schema_version`,
 | 8 | `0008_stage_progress_log.sql` | 30 | Append-only stage progress history |
 | 9 | `0009_assignment_contract_fees.sql` | 31 | Optional fee per contract on a team assignment |
 | 10 | `0010_expense_claims.sql` | 32 | Expense claims filed from the phone |
+| 11 | `0011_quotations.sql` | 33 | Quotations and their revisions; adds `QUOTATION` to the numbering sequences (rebuilds `numbering_sequences` to widen its CHECK, rows kept) |
 
 ## Which databases must be recreated
 
@@ -30,7 +31,7 @@ production database is affected.
 | Pre-rebase (v0.6.x, migration chain `0001_initial`…`0024_*`) | **Recreate.** The plugin rejects the version-1 checksum mismatch and the app will not start. See [DATABASE-REBASE-0.7.0.md](./DATABASE-REBASE-0.7.0.md). |
 | v0.7.0 development database that already recorded migration 5 with the **previous** `0005` checksum | **Recreate.** See below. |
 | v0.7.0 development database that stopped at schema 26 (migration 5 never applied) | Upgrades normally — the corrected `0005` applies cleanly, including when finalized 0.6.x audit rows are present. |
-| Fresh database on this build | Nothing to do: it is created at schema 32. |
+| Fresh database on this build | Nothing to do: it is created at schema 33. |
 
 ### Why the previous `0005` checksum means a reset
 

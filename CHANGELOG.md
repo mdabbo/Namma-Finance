@@ -6,6 +6,35 @@ follow Semantic Versioning.
 
 ## [Unreleased]
 
+**Before the first sync from this build, apply
+`docs/supabase-0026-quotations.sql`** to the cloud project (see
+`docs/PHASE3-SETUP.md`). Without it sync stops with an error.
+
+### Added
+
+- Quotations, the data side (the screens follow). A quotation is numbered
+  QUO-2026-0001 and holds revisions R00, R01 ..., each with one total, VAT,
+  currency, validity date and a scope summary. A revision that was sent cannot
+  be changed, and a new one needs a reason. Lost and cancelled need a reason.
+  Marking a quotation as won creates the project (or uses an existing one of the
+  same client) and the contract from the last sent revision, in one step.
+  Quotations sync between computers like contracts. Database schema 33.
+- Quotations screens, under Finance → Quotations: the list with its status
+  (draft, sent, expired, won, lost, cancelled), filters, CSV export and cards for
+  the open pipeline, this year's win rate, offers expiring in 14 days and
+  drafts; and a page per quotation with its current offer, every revision with
+  the reason for each change, and the actions its state allows: edit, mark as
+  sent, start the next revision, close as lost or cancelled with a reason, or
+  archive. English and Arabic.
+- Winning a quotation: "Mark as won" on a sent (or expired) quotation creates
+  the contract with the offer's value and VAT, in a new project or in an
+  existing project of the same client and currency, and closes the quotation
+  as won. Each client's page lists its quotations, and the dashboard shows the
+  open pipeline, this year's win rate and offers about to expire — also for an
+  office that has not issued its first certificate yet.
+- Quotation figures are now valued in the reporting currency, like every other
+  consolidated figure: a SAR offer on a SAR dashboard shows its face value.
+
 ### Changed
 
 - Settings → Data tools always shows the demo block, so the demo can be found:

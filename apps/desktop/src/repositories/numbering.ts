@@ -2,7 +2,7 @@ import { execute, selectOne } from "../lib/db";
 import { atomicCommand } from "../lib/atomic";
 import { withLock } from "../lib/mutex";
 
-export type SequenceType = "PROJECT" | "CONTRACT" | "CERTIFICATE" | "PAYMENT" | "EXPENSE";
+export type SequenceType = "PROJECT" | "CONTRACT" | "CERTIFICATE" | "PAYMENT" | "EXPENSE" | "QUOTATION";
 
 const SEQUENCE_SOURCES: Record<SequenceType, { table: string; column: string; width: number }> = {
   PROJECT: { table: "projects", column: "code", width: 3 },
@@ -10,6 +10,7 @@ const SEQUENCE_SOURCES: Record<SequenceType, { table: string; column: string; wi
   CERTIFICATE: { table: "payment_certificates", column: "number", width: 4 },
   PAYMENT: { table: "payments", column: "number", width: 4 },
   EXPENSE: { table: "expenses", column: "number", width: 4 },
+  QUOTATION: { table: "quotations", column: "number", width: 4 },
 };
 
 export function reserveNextNumber(type: SequenceType, prefix: string, date = new Date()): Promise<string> {

@@ -13,6 +13,7 @@ import { KpiCard } from "../../components/KpiCard";
 import { readModelDisplay as readModelAmount } from "../../lib/readModel";
 import { Banknote, Briefcase, Wallet } from "lucide-react";
 import { ClientForm } from "./ClientForm";
+import { ClientQuotations } from "../quotations/ClientQuotations";
 
 export function ClientDetailPage() {
   const { id } = useParams();
@@ -131,6 +132,8 @@ export function ClientDetailPage() {
           )}
         </Card>
       </div>
+
+      <ClientQuotations clientId={client.id} />
 
       {editing && (
         <ClientForm

@@ -134,6 +134,7 @@ export const SECONDARY_NAVIGATION: Readonly<Record<NavigationSectionId, readonly
   ],
   finance: [
     { id: "overview", labelKey: "financeSection.overview", to: "/finance", exact: true },
+    { id: "quotations", labelKey: "quotations.title", to: "/finance/quotations" },
     { id: "certificates", labelKey: "nav.certificates", to: "/finance/certificates" },
     { id: "payments", labelKey: "nav.payments", to: "/finance/payments" },
     { id: "expenses", labelKey: "nav.expenses", to: "/finance/expenses" },
@@ -212,6 +213,14 @@ export function breadcrumbsForPath(pathname: string): BreadcrumbItem[] {
   }
   if (/^\/projects\/[^/]+$/.test(pathname)) {
     return [root, { labelKey: "projects.single" }];
+  }
+  if (matchesPrefix(pathname, "/finance/quotations")) {
+    const detail = /^\/finance\/quotations\/[^/]+$/.test(pathname);
+    return [
+      root,
+      { labelKey: "quotations.title", ...(detail ? { to: "/finance/quotations" } : {}) },
+      ...(detail ? [{ labelKey: "quotations.single" }] : []),
+    ];
   }
   if (matchesPrefix(pathname, "/finance/certificates") || matchesPrefix(pathname, "/certificates")) {
     return [root, { labelKey: "nav.certificates" }];

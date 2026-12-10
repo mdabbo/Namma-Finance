@@ -22,6 +22,7 @@ const CLOUD_UPGRADES = [
   "supabase-0022-assignment-lifecycle.sql",
   "supabase-0023-assignment-contract-fees.sql",
   "supabase-0025-expense-claims.sql",
+  "supabase-0026-quotations.sql",
 ];
 
 let db: PGlite;
