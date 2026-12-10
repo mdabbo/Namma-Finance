@@ -508,6 +508,11 @@ when a demo workspace exists, so it cannot be discovered. Replace it with one
 always-visible block: **Load** when none exists, **Remove** when one does. Keep
 the confirmation dialog.
 
+**Status (2026-12-10):** built on `feat/demo-block`. Load is confirmed too, since
+the sample records count in every total until removed. `demoBlockMode` in
+`repositories/demo.ts` decides which action shows, and agrees with
+`createDemoWorkspace` on a corrupted handle.
+
 ### D2. Tax invoice (needs decision 6)
 
 The app has certificates but no tax invoice. The brand package includes a

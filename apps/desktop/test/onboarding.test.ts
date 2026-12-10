@@ -12,6 +12,7 @@ import {
   createDemoWorkspace,
   parseDemoWorkspace,
   removeDemoWorkspace,
+  demoBlockMode,
 } from "../src/repositories/demo";
 import { listCertificates } from "../src/repositories/certificates";
 import { listPayments } from "../src/repositories/payments";
@@ -82,6 +83,38 @@ describe("Milestone 6 onboarding model", () => {
     expect(onboardingDestination("client", null)).toBe("/projects/clients");
     expect(onboardingDestination("contract", null)).toBe("/projects");
     expect(onboardingDestination("contract", 12)).toBe("/projects/12");
+  });
+});
+
+describe("the Settings demo block (D1)", () => {
+  const refs = JSON.stringify({ clientIds: [1], projectIds: [1, 2], personIds: [], overheadExpenseIds: [] });
+
+  it("offers Load when no demo exists, and Remove when one does", () => {
+    expect(demoBlockMode("")).toBe("load");
+    expect(demoBlockMode(refs)).toBe("remove");
+  });
+
+  it("offers Remove for a partial demo left by a failed load, so it can always be withdrawn", () => {
+    const partial = JSON.stringify({ clientIds: [1], projectIds: [], personIds: [], overheadExpenseIds: [] });
+    expect(demoBlockMode(partial)).toBe("remove");
+  });
+
+  it("agrees with the repository on a corrupted handle: there is nothing to remove, so it offers Load", () => {
+    expect(demoBlockMode("not a demo record")).toBe("load");
+    expect(demoBlockMode(JSON.stringify({ clientIds: "x" }))).toBe("load");
+  });
+
+  it("offers nothing until settings have loaded, never a wrong Load for a moment", () => {
+    expect(demoBlockMode(undefined)).toBe("pending");
+  });
+
+  it("follows the real load and removal", async () => {
+    resetDb();
+    expect(demoBlockMode((await loadSettings()).demoWorkspace)).toBe("load");
+    await createDemoWorkspace();
+    expect(demoBlockMode((await loadSettings()).demoWorkspace)).toBe("remove");
+    await removeDemoWorkspace();
+    expect(demoBlockMode((await loadSettings()).demoWorkspace)).toBe("load");
   });
 });
 
