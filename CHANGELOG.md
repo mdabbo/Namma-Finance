@@ -6,6 +6,13 @@ follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Changed
+
+- Settings → Data tools always shows the demo block, so the demo can be found:
+  **Load demo workspace** when there is none, **Remove demo data** when there
+  is one. Loading now asks first, because the sample projects, certificates
+  and payment count in the dashboard and reports until removed.
+
 ## [0.9.0] - 2026-11-30
 
 **Before the first sync from this build, check that the cloud project has

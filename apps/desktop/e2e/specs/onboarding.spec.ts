@@ -22,6 +22,33 @@ test("guides a new workspace through the six setup steps", async ({ page }) => {
   await expect(page.getByText("0 of 6")).toBeVisible();
 });
 
+test("the Settings demo block is always there: Load when empty, Remove once loaded", async ({ page }) => {
+  await page.goto("/#/settings/data-tools");
+  const load = page.getByRole("button", { name: "Load demo workspace" });
+  await expect(load).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove demo data" })).toHaveCount(0);
+
+  // Loading adds sample figures to every total, so it is confirmed; cancelling writes nothing.
+  await load.click();
+  const confirm = page.getByRole("dialog");
+  await expect(confirm).toContainText("count in the dashboard and reports");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  expect(await countRows("projects")).toBe(0);
+
+  await load.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
+  const remove = page.getByRole("button", { name: "Remove demo data" });
+  await expect(remove).toBeVisible({ timeout: 30_000 });
+  expect(await countRows("projects")).toBe(2);
+
+  // And back: the block offers Load again once the demo is withdrawn.
+  await remove.click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(page.getByRole("button", { name: "Load demo workspace" })).toBeVisible({ timeout: 30_000 });
+  const live = await queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM projects WHERE archived_at IS NULL");
+  expect(live?.n).toBe(0);
+});
+
 test("skips and resumes setup without losing progress", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Skip setup" }).click();

@@ -12,7 +12,7 @@ import { disableLock, isLockEnabled, lockErrorMessageKey, setLockPassword } from
 import { useCurrencyMutations, useCurrencyRates } from "../../repositories/currencies";
 import { useCategories, useExpenseMutations } from "../../repositories/expenses";
 import { useBackupMutations, useBackups } from "../../repositories/backups";
-import { parseDemoWorkspace, useDemoWorkspaceMutations } from "../../repositories/demo";
+import { demoBlockMode, useDemoWorkspaceMutations } from "../../repositories/demo";
 import { invalidateSyncClient, useLastSyncReport, useSyncMutations, useSyncSession } from "../../repositories/sync";
 import { Button, Card, Field, Input, PageHeader, Select, cx } from "../../components/ui";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -646,35 +646,48 @@ function DemoDataSection() {
   const { data: settings } = useSettings();
   const demo = useDemoWorkspaceMutations();
   const [confirming, setConfirming] = useState(false);
-  if (!parseDemoWorkspace(settings?.demoWorkspace ?? "")) return null;
+  // Always shown (plan step D1), so the demo can be found from here as well as
+  // from the setup panel: Load when there is none, Remove when there is one.
+  const mode = demoBlockMode(settings?.demoWorkspace);
+  if (mode === "pending") return null;
+  const mutation = mode === "load" ? demo.create : demo.remove;
+  const error = mutation.error;
   return (
     <Card className="p-5">
       <SectionTitle icon={<FlaskConical size={16} />} title={t("settings.demoData")} />
-      <p className="mb-3 text-xs text-muted">{t("settings.demoDataNote")}</p>
-      <Button
-        className="!text-red-600"
-        disabled={demo.remove.isPending}
-        onClick={() => setConfirming(true)}
-      >
-        <Trash2 size={14} aria-hidden="true" />
-        {t("onboarding.removeDemo")}
-      </Button>
-      {demo.remove.error && (
+      <p className="mb-3 text-xs text-muted">{t(mode === "load" ? "settings.demoDataLoadNote" : "settings.demoDataNote")}</p>
+      {mode === "load" ? (
+        <Button disabled={demo.create.isPending} onClick={() => setConfirming(true)}>
+          <FlaskConical size={14} aria-hidden="true" />
+          {demo.create.isPending ? t("common.loading") : t("onboarding.loadDemo")}
+        </Button>
+      ) : (
+        <Button
+          className="!text-red-600"
+          disabled={demo.remove.isPending}
+          onClick={() => setConfirming(true)}
+        >
+          <Trash2 size={14} aria-hidden="true" />
+          {t("onboarding.removeDemo")}
+        </Button>
+      )}
+      {error && (
         <p className="mt-3 text-xs text-red-600" dir="ltr">
-          {demo.remove.error instanceof Error ? demo.remove.error.message : String(demo.remove.error)}
+          {error instanceof Error ? error.message : String(error)}
         </p>
       )}
-      {/* Demo records are ordinary rows the office may have edited into real
-          work, so withdrawing them is confirmed like every other destructive
-          action rather than firing on a single click. */}
+      {/* Both directions are confirmed. Loading adds sample projects,
+          certificates and a payment that count in every total until removed;
+          removing withdraws rows the office may have edited into real work. */}
       {confirming && (
         <ConfirmDialog
           title={t("settings.demoData")}
-          message={t("settings.demoDataConfirm")}
+          tone={mode === "load" ? "neutral" : "danger"}
+          message={t(mode === "load" ? "settings.demoDataLoadConfirm" : "settings.demoDataConfirm")}
           confirmLabel={t("common.confirm")}
-          busy={demo.remove.isPending}
+          busy={mutation.isPending}
           onCancel={() => setConfirming(false)}
-          onConfirm={() => demo.remove.mutate(undefined, { onSettled: () => setConfirming(false) })}
+          onConfirm={() => mutation.mutate(undefined, { onSettled: () => setConfirming(false) })}
         />
       )}
     </Card>

@@ -45,6 +45,20 @@ export function parseDemoWorkspace(raw: string): DemoWorkspaceRefs | null {
   }
 }
 
+/**
+ * What the Settings demo block offers (plan step D1). It is always shown, so
+ * the demo can be found: Load when no demo workspace exists, Remove when one
+ * does — including a partial one left by a failed load, so its records can
+ * always be withdrawn. Nothing until settings have loaded, so the block never
+ * offers Load for a moment to a workspace that has a demo.
+ */
+export type DemoBlockMode = "pending" | "load" | "remove";
+
+export function demoBlockMode(demoWorkspace: string | undefined): DemoBlockMode {
+  if (demoWorkspace === undefined) return "pending";
+  return parseDemoWorkspace(demoWorkspace) ? "remove" : "load";
+}
+
 function isoDaysAgo(days: number): string {
   const [y, m, d] = todayIso().split("-").map(Number);
   const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1));
